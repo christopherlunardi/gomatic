@@ -128,11 +128,15 @@
     { visits: 1, temp: 1.5, slip: 0.30 }, { visits: 1, temp: 1.2, slip: 0.18 }, { visits: 1, temp: 1.0, slip: 0.10 }, { visits: 4, temp: 0.9, slip: 0.05 },
     { visits: 8, temp: 0.8, slip: 0.04 }, { visits: 16, temp: 0.5, slip: 0.02 }, { visits: 32, temp: 0.3, slip: 0 }, { visits: 64, temp: 0.12, slip: 0 },
     { visits: 160, temp: 0, slip: 0 }, { visits: 400, temp: 0, slip: 0 }];
-  const RANKS = ["20K", "15K", "12K", "9K", "6K", "3K", "1K", "2D", "5D", "MAX"];
+  // strength is on the rank ladder: 0 = 20 kyu ... 19 = 1 kyu, 20 = 1 dan ... 28 = 9 dan, 29 = full strength (the 9x9 network)
+  const LADDER = []; for (let k = 20; k >= 1; k--) LADDER.push(k + "k"); for (let d = 1; d <= 9; d++) LADDER.push(d + "d");
+  const MAXST = LADDER.length; // 29
+  const RANKS = LADDER.map((r) => r.toUpperCase()).concat(["MAX"]);
   function params(st) {
-    const i = Math.max(0, Math.min(9, Math.round(st))), t = TABLE[i];
-    if (t.max) return Object.assign({ i }, t);
-    return { i, net: "human", profile: "rank_" + t.rank, visits: 1, temp: 1, slip: 0, standin: STANDIN[i] };
+    const i = Math.max(0, Math.min(MAXST, Math.round(st)));
+    if (i >= MAXST) return Object.assign({ i }, TABLE[9]);
+    // the stand-in (small network, not calibrated) roughly follows the ladder too
+    return { i, net: "human", profile: "rank_" + LADDER[i], visits: 1, temp: 1, slip: 0, standin: STANDIN[Math.min(8, Math.round(i / 3.2))] };
   }
   // choose the move to play from a finished search
   function choose(root, prm, rand) {
@@ -163,5 +167,5 @@
     return { winBlack: winB, leadBlack: r.leadBlack, q, visits: root.n };
   }
 
-  root.GoBrain = { Brain, features, params, choose, summary, RANKS, TABLE };
+  root.GoBrain = { Brain, features, params, choose, summary, RANKS, TABLE, LADDER, MAXST };
 })(typeof self !== "undefined" ? self : globalThis);

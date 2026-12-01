@@ -16,6 +16,16 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const store = { get(k, d) { try { const v = localStorage.getItem("gomatic." + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem("gomatic." + k, JSON.stringify(v)); } catch (e) {} } };
 
+// strength is a step on the rank ladder: 0 = 20 kyu ... 19 = 1 kyu, 20 = 1 dan ... 28 = 9 dan (KataGo's human network plays like
+// a real player of that rank), 29 = full strength (the 9x9 network). Adaptive mode moves you one to three ranks a game; the fixed
+// levels are ten steps on the same ladder (Chris 2026-12-01: the old ten-step adaptive jumped from 15 kyu to 20 kyu on a 2.5 loss).
+const LADDER = []; for (let k = 20; k >= 1; k--) LADDER.push(k + "K"); for (let d = 1; d <= 9; d++) LADDER.push(d + "D");
+const MAXST = LADDER.length;
+const FIXED = [0, 5, 8, 11, 14, 17, 19, 21, 24, MAXST];
+const RANK_NAMES = ["20 KYU", "15 KYU", "12 KYU", "9 KYU", "6 KYU", "3 KYU", "1 KYU", "2 DAN", "5 DAN", "FULL STRENGTH"];
+const rankOf = (st) => { const i = clamp(Math.round(st), 0, MAXST); return i >= MAXST ? "MAX" : LADDER[i]; };
+const rankLine = (st) => (Math.round(st) >= MAXST ? "FULL STRENGTH" : "PLAYS LIKE " + rankOf(st));
+
 // ---------- 1-bit drawing ----------
 function pattern(rows) {
   const c = document.createElement("canvas"); c.width = rows[0].length; c.height = rows.length; const g = c.getContext("2d");
@@ -146,23 +156,26 @@ const Sound = (() => {
 // the margin. Notes about how you play are kept for later (KataGo-era style learning); for now: openings, passes, resigns, captures.
 const Profile = (() => {
   let p = store.get("profile", null);
-  if (!p) p = { rating: 1, games: 0, wins: 0, losses: 0, streak: 0, history: [], caps: 0, openings: {} };
+  // profiles from before the rank ladder kept a 0..9 level: move it onto the ladder
+  if (p && p.v !== 2) { p.rating = FIXED[clamp(Math.round(p.rating || 0), 0, 9)]; p.v = 2; store.set("profile", p); }
+  if (!p) p = { v: 2, rating: 5, games: 0, wins: 0, losses: 0, streak: 0, history: [], caps: 0, openings: {} };
   const save = () => store.set("profile", p);
   return {
     get: () => p,
     // win = the player won; margin = points (positive); returns how much GoMatic's strength moved
     record(win, margin, info) {
-      const before = p.rating, k = 0.55 + Math.min(0.6, margin / 25);
+      // one rank for a close game, two for a clear one, three for a rout (or a resignation); one more on a streak of three
+      const before = p.rating, steps = margin >= 20 ? 3 : margin >= 8 ? 2 : 1;
       p.streak = win ? Math.max(1, p.streak + 1) : Math.min(-1, p.streak - 1);
-      const boost = Math.abs(p.streak) >= 3 ? 1.35 : 1;
-      p.rating = clamp(p.rating + (win ? 1 : -1) * k * boost * (p.games < 5 ? 1.5 : 1), 0, 9);
+      const extra = Math.abs(p.streak) >= 3 ? 1 : 0;
+      p.rating = clamp(Math.round(p.rating) + (win ? 1 : -1) * (steps + extra), 0, MAXST - 1);
       p.games++; if (win) p.wins++; else p.losses++;
       p.history.push({ t: Date.now(), win, margin: Math.round(margin * 2) / 2, st: info.st, size: info.size, mode: info.mode });
       if (p.history.length > 200) p.history.shift();
       if (info.first !== undefined) p.openings[info.first] = (p.openings[info.first] || 0) + 1;
       p.caps += info.caps || 0; save(); return p.rating - before;
     },
-    reset() { p = { rating: 1, games: 0, wins: 0, losses: 0, streak: 0, history: [], caps: 0, openings: {} }; save(); },
+    reset() { p = { v: 2, rating: 5, games: 0, wins: 0, losses: 0, streak: 0, history: [], caps: 0, openings: {} }; save(); },
   };
 })();
 
@@ -248,10 +261,6 @@ const saveSettings = () => store.set("settings", Settings);
 // GoMatic thinks with KataGo networks in a worker thread. Until the small network is ready, or if the worker can't run at all, he
 // falls back on the light built-in search in go.js so the game always plays.
 // levels 1-9 are real player ranks (KataGo's human network); 10 is full strength
-const RANKS = ["20K", "15K", "12K", "9K", "6K", "3K", "1K", "2D", "5D", "MAX"];
-const RANK_NAMES = ["20 KYU", "15 KYU", "12 KYU", "9 KYU", "6 KYU", "3 KYU", "1 KYU", "2 DAN", "5 DAN", "FULL STRENGTH"];
-const rankOf = (st) => RANKS[clamp(Math.round(st), 0, 9)];
-const rankLine = (st) => { const i = clamp(Math.round(st), 0, 9); return i === 9 ? "FULL STRENGTH" : "PLAYS LIKE " + RANKS[i]; };
 const Brain = (() => {
   let w = null, seq = 0; const waits = {}; const st = { backend: null, ready: [], failed: [], loading: null, pct: 0, dead: false };
   function start() {
@@ -300,7 +309,7 @@ function newGame() {
   if (game) sendQuit(game, "new game");
   const N = Settings.size, G = E.make(N), b = new G.Board();
   let human = Settings.color === "white" ? WHITE : Settings.color === "random" ? (rand() < 0.5 ? BLACK : WHITE) : BLACK;
-  const st = Settings.mode === "adaptive" ? Profile.get().rating : Settings.level;
+  const st = Settings.mode === "adaptive" ? Profile.get().rating : FIXED[clamp(Settings.level, 0, 9)];
   game = { N, G, b, hist: new Set([b.key()]), human, ai: E.opp ? 0 : 3 - human, st, baseSt: st, komi: Settings.komi, log: [], over: false, result: null,
     dead: new Set(), scoring: false, own: null, humanCaps: 0, first: undefined, mode: Settings.mode, t0: Date.now(), gid: rid(10), trace: [], hints: [], turnT: Date.now() };
   game.ai = 3 - human; S.hint = null; S.search = null; S.cursor = { x: (N / 2) | 0, y: (N / 2) | 0 }; S.anims = [];
@@ -364,15 +373,15 @@ function aiStep(dt) {
 const NO_BRAIN = "MY BRAIN CAN'T RUN ON THIS PAGE. PLAY ME IN THE GOMATIC APP.";
 const brainGone = () => Brain.st.dead || (Brain.st.failed.includes("small") && Brain.st.failed.includes("human") && !Brain.st.ready.length);
 // the light search's strength for a level (old scale), used only when the KataGo brain isn't available
-const lightSims = (st) => E.make(9).params(st).sims;
+const lightSims = (st) => E.make(9).params(st * 9 / MAXST).sims;
 function brainMove(g) {
-  if (Math.round(g.st) >= 9) Brain.load("big");
+  if (Math.round(g.st) >= MAXST) Brain.load("big");
   const job = { game: g, res: null };
   Brain.ask("move", { N: g.N, moves: movesOf(g), komi: g.komi, st: g.st, maxMs: 7000 }).then((r) => { job.res = r; }, () => { job.res = "fail"; });
   return job;
 }
 function react(g, winAi, mv) {
-  if (g.mode === "adaptive") g.st = clamp(g.baseSt + (winAi > 0.9 ? -0.8 : winAi > 0.75 ? -0.4 : winAi < 0.15 ? 0.6 : 0), g.baseSt - 1, g.baseSt + 1);
+  if (g.mode === "adaptive") g.st = clamp(g.baseSt + (winAi > 0.9 ? -2 : winAi > 0.75 ? -1 : winAi < 0.15 ? 2 : 0), Math.max(0, g.baseSt - 2), Math.min(MAXST - 1, g.baseSt + 2));
   S.face = winAi > 0.75 ? "smug" : winAi < 0.3 ? "worried" : "happy"; S.faceT = 0;
   if (mv !== PASS && rand() < 0.08) say(winAi > 0.7 ? pick(["THIS IS GOING WELL.", "I LIKE MY POSITION."]) : winAi < 0.3 ? pick(["YOU'RE PLAYING WELL.", "TRICKY..."]) : pick(["HMM, HOW ABOUT THIS.", "LET'S SEE...", "INTERESTING."]));
 }
@@ -383,7 +392,7 @@ function finishBrain(g, r) {
   g.lastEval = { winB: Math.round(r.winBlack * 1000) / 1000, leadB: Math.round(r.leadBlack * 10) / 10, visits: r.visits, net: r.net, think: Math.round(S.thinkT * 1000) };
   // resign when truly lost (two moves running), never at the gentlest strengths
   g.lowCount = winAi < 0.03 && g.b.moves > g.N * 2 ? (g.lowCount || 0) + 1 : 0;
-  if (g.lowCount >= 2 && g.st >= 3) { endGame({ resign: g.ai }); return; }
+  if (g.lowCount >= 2 && g.st >= 8) { endGame({ resign: g.ai }); return; }
   let mv = r.move;
   // you passed and the count already favors GoMatic: he passes too
   if (g.b.last === PASS && g.b.moves > 1 && leadAi > 0.5 && winAi > 0.6) mv = PASS;
@@ -394,8 +403,8 @@ function finishLight(g, s) {
   g.calibrated = false; g.engine = "builtin"; g.lastEval = { winAi: Math.round(s.winrate() * 1000) / 1000, sims: s.sims, net: "builtin", think: Math.round(S.thinkT * 1000) };
   g.own = s.ownership(); g.ownFromNet = false;
   const wr = s.winrate();
-  if (g.b.moves > g.N * 3 && wr < 0.04 && g.st >= 2) { endGame({ resign: g.ai }); return; }
-  let mv = g.G.pick(s, g.st, rand);
+  if (g.b.moves > g.N * 3 && wr < 0.04 && g.st >= 8) { endGame({ resign: g.ai }); return; }
+  let mv = g.G.pick(s, g.st * 9 / MAXST, rand);
   if (g.G.settled(g.b, g.own) && (g.b.last === PASS || g.b.moves > g.N * g.N * 0.6)) mv = PASS;
   if (g.b.last === PASS && g.b.moves > 1) { const d = g.b.area(g.G.deadStones(g.b, g.own)).diff - g.komi; if ((g.ai === BLACK ? d : -d) > 1 && wr > 0.55) mv = PASS; }
   if (mv !== PASS && !canPlay(mv)) mv = s.ranked().map((m) => m.move).find((m) => m === PASS || canPlay(m));
@@ -467,7 +476,7 @@ function endGame(how) {
     count: g.countBy || null, finalDead: [...g.dead].map(ptName), fixes: g.fixes || 0, ratingBefore: stBefore, ratingAfter: Profile.get().rating }));
   clearOpen(); setTimeout(() => Tele.flush(), 1500);
   won ? Sound.win() : Sound.lose(); S.face = won ? "sad" : "smug"; S.faceT = 0;
-  const learn = g.mode === "adaptive" ? (moved > 0 ? "I'LL PLAY STRONGER NEXT GAME." : moved < 0 ? "I'LL GO A LITTLE EASIER NEXT GAME." : "") : "";
+  const learn = g.mode === "adaptive" && moved ? "NEXT GAME I'LL PLAY LIKE A " + rankOf(Profile.get().rating) + (moved > 0 ? " (UP " : " (DOWN ") + Math.abs(moved) + ")." : "";
   openDialog(resultDialog(won, line, learn));
 }
 
@@ -480,7 +489,7 @@ function controlPanel(first) {
   const rows = [
     { kind: "choice", label: "MODE", opts: ["ADAPTIVE", "FIXED"], get: () => Settings.mode === "adaptive" ? 0 : 1, set: (i) => { Settings.mode = i ? "fixed" : "adaptive"; } },
     { kind: "choice", label: "LEVEL", opts: RANK_NAMES.map((n, i) => (i + 1) + "  " + n), get: () => Settings.level, set: (i) => { Settings.level = i; },
-      hide: () => Settings.mode === "adaptive", note: () => Settings.level === 9 ? "NO MERCY" : "PLAYS LIKE A REAL " + RANK_NAMES[Settings.level] },
+      hide: () => Settings.mode === "adaptive", note: () => Settings.level === 9 ? "NO MERCY" : "PLAYS LIKE A REAL " + RANK_NAMES[clamp(Settings.level, 0, 9)] },
     { kind: "text", hide: () => Settings.mode !== "adaptive", text: () => pr.games ? "I'VE LEARNED FROM " + pr.games + " GAME" + (pr.games > 1 ? "S" : "") + " WITH YOU." : "I'LL LEARN YOUR LEVEL AS WE PLAY.",
       text2: () => "NEXT GAME I'LL PLAY LIKE " + rankOf(pr.rating) + (pr.games ? "  (W " + pr.wins + " L " + pr.losses + ")" : "") },
     { kind: "choice", label: "YOU PLAY", opts: ["BLACK", "WHITE", "RANDOM"], get: () => ["black", "white", "random"].indexOf(Settings.color), set: (i) => { Settings.color = ["black", "white", "random"][i]; } },
@@ -678,7 +687,7 @@ function drawPanel() {
   drawFace(x + 4, y + 8, mood, S.t);
   text("GOMATIC", x + 52, y + 8, { bold: true });
   const lvl = g.mode === "adaptive" ? "ADAPTIVE" : "LEVEL " + (Settings.level + 1);
-  text(lvl, x + 52, y + 19); text(g.engine === "builtin" ? "BUILT-IN AI" : g.calibrated === false ? "WARMING UP" : rankLine(g.st).replace("PLAYS LIKE ", "LIKE A "), x + 52, y + 29);
+  text(lvl, x + 52, y + 19); text(g.engine === "builtin" ? "BUILT-IN AI" : g.calibrated === false ? "WARMING UP" : rankLine(g.baseSt).replace("PLAYS LIKE ", "LIKE A "), x + 52, y + 29);
   const yours = g.human === BLACK ? "YOU: BLACK" : "YOU: WHITE"; text(yours, x + 52, y + 39);
   const status = g.over ? (g.result.won ? "YOU WON" : "I WON") : g.scoring ? "COUNTING" : S.search ? "THINKING" + ".".repeat((S.t * 3 | 0) % 4) : g.b.turn === g.human ? "YOUR MOVE" : "";
   rect(x + 52, y + 50, w - 56, 10, BK); text(status, x + 55, y + 52, { col: WH });

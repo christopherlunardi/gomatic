@@ -31,7 +31,11 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
 - Two passes: GoMatic estimates dead stones from its ownership map; you tap groups to toggle, then DONE COUNTING (or KEEP PLAYING).
 - GoMatic passes when the board is settled, or right after you pass if the count already wins for him; resigns when hopeless
   (strength 2+).
-- Modes: ADAPTIVE (default) plays at your rating (Profile, saved in localStorage gomatic.profile: 0..9, moves after each game by
+- Rank ladder (2026-12-01, after Chris's data showed adaptive dropping 15k to 20k on a 2.5-point loss): strength is a step on
+  0 = 20k ... 19 = 1k, 20 = 1d ... 28 = 9d, 29 = full strength. Adaptive moves 1 rank for a close game (<8), 2 for a clear one
+  (<20), 3 for a rout or resignation, +1 more on a streak of 3; mid-game lean within 2 ranks (the panel shows the base rank).
+  The ten fixed levels are FIXED = [0,5,8,11,14,17,19,21,24,29] on the same ladder. Old 0..9 profiles migrate (p.v = 2).
+- Modes (older notes below; the ladder above replaces their numbers): ADAPTIVE (default) plays at your rating (Profile, saved in localStorage gomatic.profile: 0..9, moves after each game by
   result and margin, faster in the first 5 games and on streaks; mid-game he eases off when far ahead and pushes when behind, within
   one level) and FIXED (10 levels, NOVICE..MAXIMUM). FORGET ME in the menu clears the profile.
 - Strength 0..9 (brain.js `TABLE`): levels 1-9 = KataGo's human network (b18c384nbt-humanv0, trained on real players' games) told
