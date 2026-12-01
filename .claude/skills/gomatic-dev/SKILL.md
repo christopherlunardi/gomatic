@@ -29,14 +29,23 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
 - Modes: ADAPTIVE (default) plays at your rating (Profile, saved in localStorage gomatic.profile: 0..9, moves after each game by
   result and margin, faster in the first 5 games and on streaks; mid-game he eases off when far ahead and pushes when behind, within
   one level) and FIXED (10 levels, NOVICE..MAXIMUM). FORGET ME in the menu clears the profile.
-- Strength 0..9 (`TABLE` in brain.js, ranks 30K 24K 18K 13K 9K 5K 1K 3D 6D PRO, rough): visits read per move, temperature on the
-  network's own choices, and slips (a move from the network's top dozen) for human-looking mistakes. 0-3 use the small network,
-  4-9 the big one (the small one stands in with 6x the visits while the big one loads or if it fails).
+- Strength 0..9 (brain.js `TABLE`): levels 1-9 = KataGo's human network (b18c384nbt-humanv0, trained on real players' games) told
+  to play like a real 20k 15k 12k 9k 6k 3k 1k 2d 5d (profile "rank_Xk"), one look at the board and a move drawn from its policy;
+  level 10 = the 9x9 network at full strength (400 visits). Chris 2026-12-01: the old guessed ranks were far too generous ("no way
+  that was 13k"), so ranks must come from the human network, never from guesses. Caveat: the human network learned mostly from
+  19x19 games, so ranks on 9x9/13x13 are approximate. While it loads, the small network stands in (STANDIN table, not calibrated;
+  the panel says WARMING UP).
+
+## Game records (Chris 2026-12-01: "collect my game data")
+- Every finished game is saved whole in localStorage gomatic.games (last 500): moves, size, komi, your color, mode, level, result,
+  dead stones, date, seconds. Menu > COPY MY GAMES copies them all as SGF. FORGET ME clears games and profile. Nothing leaves the
+  device yet (no server); for learning his habits later, these are the source.
 
 ## The brain (KataGo, added 2026-12-01)
 - `brain-worker.js` runs in its own thread: picks the fastest backend on the device by timing (webgpu, webgl, wasm, cpu), loads
-  `nets/g170-b6c96.bin.gz` (small, CC0, 3.8 MB) then the big 9x9 network `nets/kata9x9-b18c384nbt.part0..3` (98 MB split in four so
-  every host takes it; joined when loaded). Questions: move, count (ownership for dead stones), hint. Answers carry win chance,
+  `nets/g170-b6c96.bin.gz` (small, CC0, 3.8 MB), then the human network `nets/b18c384nbt-humanv0.part0..3` (99 MB in four parts so
+  every host takes them), and the 9x9 network `nets/kata9x9-b18c384nbt.part0..3` (98 MB) only when wanted (level 10, hints,
+  counting). Judging (win chance, counting, hints) uses the strongest network ready. Questions: move, count (ownership for dead stones), hint. Answers carry win chance,
   lead and ownership. The big network also plays 13x13 well (checked: sensible openings); 19x19 not offered yet.
 - `brain.js` = network inputs from our Board (KataGo v7 features; ladder and pass-alive planes left empty), PUCT search with
   batching, strength table, move choice. `kata.js` + `kata-wasm/` = TensorFlow.js + the network reader, built by

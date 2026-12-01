@@ -146,7 +146,7 @@ const Sound = (() => {
 // the margin. Notes about how you play are kept for later (KataGo-era style learning); for now: openings, passes, resigns, captures.
 const Profile = (() => {
   let p = store.get("profile", null);
-  if (!p) p = { rating: 2, games: 0, wins: 0, losses: 0, streak: 0, history: [], caps: 0, openings: {} };
+  if (!p) p = { rating: 1, games: 0, wins: 0, losses: 0, streak: 0, history: [], caps: 0, openings: {} };
   const save = () => store.set("profile", p);
   return {
     get: () => p,
@@ -162,7 +162,28 @@ const Profile = (() => {
       if (info.first !== undefined) p.openings[info.first] = (p.openings[info.first] || 0) + 1;
       p.caps += info.caps || 0; save(); return p.rating - before;
     },
-    reset() { p = { rating: 2, games: 0, wins: 0, losses: 0, streak: 0, history: [], caps: 0, openings: {} }; save(); },
+    reset() { p = { rating: 1, games: 0, wins: 0, losses: 0, streak: 0, history: [], caps: 0, openings: {} }; save(); },
+  };
+})();
+
+// ---------- every game you play, kept on this device ----------
+// Each finished game is saved whole (moves, sizes, colors, level, result, date, time taken) so GoMatic can learn from them later,
+// and so they can be copied out as SGF (the standard Go record format) from the menu.
+const Games = (() => {
+  let list = store.get("games", []);
+  const sgfPt = (N, p, G) => { if (p === PASS) return ""; const [x, y] = G.xy(p); return String.fromCharCode(97 + x) + String.fromCharCode(97 + y); };
+  return {
+    list: () => list,
+    add(rec) { list.push(rec); if (list.length > 500) list.shift(); store.set("games", list); },
+    sgf(rec) {
+      const G = E.make(rec.size), you = "You", gm = "GoMatic (" + rec.level + ")";
+      let s = "(;GM[1]FF[4]CA[UTF-8]SZ[" + rec.size + "]KM[" + rec.komi + "]RU[Chinese]PB[" + (rec.human === BLACK ? you : gm) + "]PW[" + (rec.human === WHITE ? you : gm) + "]";
+      s += "RE[" + rec.re + "]DT[" + new Date(rec.t).toISOString().slice(0, 10) + "]GN[GoMatic " + rec.mode + "]";
+      for (const m of rec.moves) s += ";" + (m.col === BLACK ? "B" : "W") + "[" + sgfPt(rec.size, m.p, G) + "]";
+      return s + ")";
+    },
+    all() { return list.map((r) => this.sgf(r)).join("\n"); },
+    clear() { list = []; store.set("games", list); },
   };
 })();
 
@@ -174,8 +195,11 @@ const saveSettings = () => store.set("settings", Settings);
 // ---------- the KataGo brain (brain-worker.js) ----------
 // GoMatic thinks with KataGo networks in a worker thread. Until the small network is ready, or if the worker can't run at all, he
 // falls back on the light built-in search in go.js so the game always plays.
-const RANKS = ["30K", "24K", "18K", "13K", "9K", "5K", "1K", "3D", "6D", "PRO"];
+// levels 1-9 are real player ranks (KataGo's human network); 10 is full strength
+const RANKS = ["20K", "15K", "12K", "9K", "6K", "3K", "1K", "2D", "5D", "MAX"];
+const RANK_NAMES = ["20 KYU", "15 KYU", "12 KYU", "9 KYU", "6 KYU", "3 KYU", "1 KYU", "2 DAN", "5 DAN", "FULL STRENGTH"];
 const rankOf = (st) => RANKS[clamp(Math.round(st), 0, 9)];
+const rankLine = (st) => { const i = clamp(Math.round(st), 0, 9); return i === 9 ? "FULL STRENGTH" : "PLAYS LIKE " + RANKS[i]; };
 const Brain = (() => {
   let w = null, seq = 0; const waits = {}; const st = { backend: null, ready: [], failed: [], loading: null, pct: 0, dead: false };
   function start() {
@@ -183,14 +207,15 @@ const Brain = (() => {
     try { w = new Worker("brain-worker.js"); } catch (e) { st.dead = true; return; }
     w.onmessage = (e) => { const m = e.data;
       if (m.type === "status") { st.backend = m.backend; st.ready = m.ready; st.failed = m.failed;
-        if (m.loadingNet) { st.loading = m.loadingNet; st.pct = m.pct; } if (m.loadedNet === "big") { st.loading = null; if (S.phase === "play") say("MY BIG BRAIN IS READY."); } if (m.loadedNet === "small" && st.loading === "small") st.loading = null;
-        if (m.failedNet === "big") st.loading = null; return; }
+        if (m.loadingNet) { st.loading = m.loadingNet; st.pct = m.pct; } if (m.loadedNet) { if (st.loading === m.loadedNet) st.loading = null; if (m.loadedNet === "human" && S.phase === "play") say("BRAIN READY. NOW I PLAY LIKE A REAL PERSON."); }
+        if (m.failedNet) st.loading = null; return; }
       const cb = waits[m.id]; if (cb) { delete waits[m.id]; m.ok ? cb.ok(m) : cb.no(new Error(m.error)); } };
     w.onerror = () => { st.dead = true; for (const k in waits) { waits[k].no(new Error("worker")); delete waits[k]; } };
     w.postMessage({ type: "init" });
   }
   function ask(type, data) { return new Promise((ok, no) => { if (!w || st.dead) return no(new Error("no brain")); const id = ++seq; waits[id] = { ok, no }; w.postMessage(Object.assign({ id, type }, data)); }); }
-  return { start, ask, st, usable: () => !!w && !st.dead && st.ready.length > 0, big: () => st.ready.includes("big") };
+  const load = (net) => { if (w && !st.dead) w.postMessage({ type: "loadNet", net }); };
+  return { start, ask, load, st, usable: () => !!w && !st.dead && st.ready.length > 0, big: () => st.ready.includes("big") };
 })();
 const movesOf = (g) => g.log.map((m) => ({ p: m.p, col: m.col }));
 
@@ -224,7 +249,7 @@ function newGame() {
   let human = Settings.color === "white" ? WHITE : Settings.color === "random" ? (rand() < 0.5 ? BLACK : WHITE) : BLACK;
   const st = Settings.mode === "adaptive" ? Profile.get().rating : Settings.level;
   game = { N, G, b, hist: new Set([b.key()]), human, ai: E.opp ? 0 : 3 - human, st, baseSt: st, komi: Settings.komi, log: [], over: false, result: null,
-    dead: new Set(), scoring: false, own: null, humanCaps: 0, first: undefined, mode: Settings.mode };
+    dead: new Set(), scoring: false, own: null, humanCaps: 0, first: undefined, mode: Settings.mode, t0: Date.now() };
   game.ai = 3 - human; S.hint = null; S.search = null; S.cursor = { x: (N / 2) | 0, y: (N / 2) | 0 }; S.anims = [];
   layout();
   S.phase = "play"; S.dlg = null;
@@ -272,6 +297,7 @@ function aiStep(dt) {
 // the light search's strength for a level (old scale), used only when the KataGo brain isn't available
 const lightSims = (st) => E.make(9).params(st).sims;
 function brainMove(g) {
+  if (Math.round(g.st) >= 9) Brain.load("big");
   const job = { game: g, res: null };
   Brain.ask("move", { N: g.N, moves: movesOf(g), komi: g.komi, st: g.st, maxMs: 7000 }).then((r) => { job.res = r; }, () => { job.res = "fail"; });
   return job;
@@ -282,6 +308,7 @@ function react(g, winAi, mv) {
   if (mv !== PASS && rand() < 0.08) say(winAi > 0.7 ? pick(["THIS IS GOING WELL.", "I LIKE MY POSITION."]) : winAi < 0.3 ? pick(["YOU'RE PLAYING WELL.", "TRICKY..."]) : pick(["HMM, HOW ABOUT THIS.", "LET'S SEE...", "INTERESTING."]));
 }
 function finishBrain(g, r) {
+  g.calibrated = r.calibrated;
   const winAi = g.ai === BLACK ? r.winBlack : 1 - r.winBlack, leadAi = g.ai === BLACK ? r.leadBlack : -r.leadBlack;
   g.own = Float32Array.from(r.ownership); g.ownFromNet = true;
   // resign when truly lost (two moves running), never at the gentlest strengths
@@ -294,6 +321,7 @@ function finishBrain(g, r) {
   react(g, winAi, mv); doMove(mv);
 }
 function finishLight(g, s) {
+  g.calibrated = false;
   g.own = s.ownership(); g.ownFromNet = false;
   const wr = s.winrate();
   if (g.b.moves > g.N * 3 && wr < 0.04 && g.st >= 2) { endGame({ resign: g.ai }); return; }
@@ -354,6 +382,9 @@ function endGame(how) {
   else { const sc = score(); winner = sc.diff > 0 ? BLACK : WHITE; margin = Math.abs(sc.diff);
     line = (winner === BLACK ? "BLACK" : "WHITE") + " WINS BY " + margin + " (" + sc.black + " TO " + sc.white + ")"; }
   const won = winner === g.human; g.result = { winner, margin, line, won };
+  Games.add({ t: g.t0 || Date.now(), secs: Math.round((Date.now() - (g.t0 || Date.now())) / 1000), size: g.N, komi: g.komi, human: g.human, mode: g.mode,
+    st: Math.round(g.baseSt * 10) / 10, level: rankOf(g.baseSt), moves: movesOf(g), dead: [...g.dead],
+    re: (winner === BLACK ? "B+" : "W+") + (how.resign ? "R" : margin), won, calibrated: g.calibrated !== false });
   let moved = 0;
   if (g.mode === "adaptive") moved = Profile.record(won, margin, { st: g.baseSt, size: g.N, mode: g.mode, first: g.first, caps: g.humanCaps });
   won ? Sound.win() : Sound.lose(); S.face = won ? "sad" : "smug"; S.faceT = 0;
@@ -369,10 +400,10 @@ function controlPanel(first) {
   const pr = Profile.get();
   const rows = [
     { kind: "choice", label: "MODE", opts: ["ADAPTIVE", "FIXED"], get: () => Settings.mode === "adaptive" ? 0 : 1, set: (i) => { Settings.mode = i ? "fixed" : "adaptive"; } },
-    { kind: "choice", label: "LEVEL", opts: E.LEVELS.map((n, i) => (i + 1) + " " + n), get: () => Settings.level, set: (i) => { Settings.level = i; },
-      hide: () => Settings.mode === "adaptive", note: () => "ABOUT " + rankOf(Settings.level) },
+    { kind: "choice", label: "LEVEL", opts: RANK_NAMES.map((n, i) => (i + 1) + "  " + n), get: () => Settings.level, set: (i) => { Settings.level = i; },
+      hide: () => Settings.mode === "adaptive", note: () => Settings.level === 9 ? "NO MERCY" : "PLAYS LIKE A REAL " + RANK_NAMES[Settings.level] },
     { kind: "text", hide: () => Settings.mode !== "adaptive", text: () => pr.games ? "I'VE LEARNED FROM " + pr.games + " GAME" + (pr.games > 1 ? "S" : "") + " WITH YOU." : "I'LL LEARN YOUR LEVEL AS WE PLAY.",
-      text2: () => "I'LL PLAY AT ABOUT " + rankOf(pr.rating) + (pr.games ? "  (W " + pr.wins + " L " + pr.losses + ")" : "") },
+      text2: () => "NEXT GAME I'LL PLAY LIKE " + rankOf(pr.rating) + (pr.games ? "  (W " + pr.wins + " L " + pr.losses + ")" : "") },
     { kind: "choice", label: "YOU PLAY", opts: ["BLACK", "WHITE", "RANDOM"], get: () => ["black", "white", "random"].indexOf(Settings.color), set: (i) => { Settings.color = ["black", "white", "random"][i]; } },
     { kind: "choice", label: "BOARD", opts: ["9 X 9", "13 X 13"], get: () => Math.max(0, [9, 13].indexOf(Settings.size)), set: (i) => { Settings.size = [9, 13][i]; } },
     { kind: "buttons", btns: [{ label: "PLAY", def: true, act: () => { saveSettings(); Sound.select(); newGame(); } }].concat(first ? [] : [{ label: "CANCEL", act: () => { Sound.beep(); closeDialog(); } }]) },
@@ -384,7 +415,10 @@ function menuDialog() {
   const btns = [["RESUME", () => closeDialog()], ["NEW GAME", () => openDialog(controlPanel(false))]];
   if (live) btns.push(["PASS", () => { closeDialog(); if (g.b.turn === g.human) doMove(PASS); else toast("WAIT FOR YOUR TURN"); }], ["RESIGN", () => openDialog(confirmDialog("RESIGN THIS GAME?", "RESIGN", () => endGame({ resign: g.human })))]);
   btns.push([() => "SOUND: " + (Sound.muted() ? "OFF" : "ON"), () => { Sound.toggle(); }]);
-  btns.push(["FORGET ME", () => openDialog(confirmDialog("FORGET EVERYTHING I'VE LEARNED ABOUT YOU?", "FORGET", () => { Profile.reset(); toast("MEMORY CLEARED"); closeDialog(); }))]);
+  btns.push([() => "COPY MY GAMES (" + Games.list().length + ")", () => { const t = Games.all();
+    if (!t) { toast("NO FINISHED GAMES YET"); return; }
+    try { navigator.clipboard.writeText(t).then(() => toast("COPIED AS SGF"), () => toast("COPY DIDN'T WORK HERE")); } catch (e) { toast("COPY DIDN'T WORK HERE"); } }]);
+  btns.push(["FORGET ME", () => openDialog(confirmDialog("FORGET EVERYTHING I'VE LEARNED ABOUT YOU?", "FORGET", () => { Profile.reset(); Games.clear(); toast("MEMORY CLEARED"); closeDialog(); }))]);
   if (S.updateReady) btns.push(["LOAD NEW BUILD", () => reloadBuild()]);
   return { title: "GOMATIC", rows: btns.map(([label, act]) => ({ kind: "buttons", wide: true, btns: [{ label, act: () => { Sound.beep(); act(); } }] })), onBack: () => closeDialog() };
 }
@@ -559,7 +593,7 @@ function drawPanel() {
   drawFace(x + 4, y + 8, mood, S.t);
   text("GOMATIC", x + 52, y + 8, { bold: true });
   const lvl = g.mode === "adaptive" ? "ADAPTIVE" : "LEVEL " + (Settings.level + 1);
-  text(lvl, x + 52, y + 19); text("ABOUT " + rankOf(g.st), x + 52, y + 29);
+  text(lvl, x + 52, y + 19); text(g.calibrated === false ? "WARMING UP" : rankLine(g.st).replace("PLAYS LIKE ", "LIKE A "), x + 52, y + 29);
   const yours = g.human === BLACK ? "YOU: BLACK" : "YOU: WHITE"; text(yours, x + 52, y + 39);
   const status = g.over ? (g.result.won ? "YOU WON" : "I WON") : g.scoring ? "COUNTING" : S.search ? "THINKING" + ".".repeat((S.t * 3 | 0) % 4) : g.b.turn === g.human ? "YOUR MOVE" : "";
   rect(x + 52, y + 50, w - 56, 10, BK); text(status, x + 55, y + 52, { col: WH });
@@ -591,9 +625,11 @@ function drawPanel() {
 function brainLine() {
   const b = Brain.st, hw = b.backend === "webgpu" || b.backend === "webgl" ? "GPU" : b.backend ? "CPU" : "";
   if (b.dead || (!b.ready.length && b.failed.length)) return "BRAIN: BUILT-IN";
-  if (b.loading === "big" && !b.ready.includes("big")) return "LOADING BIG BRAIN " + b.pct + "%";
+  if (b.loading && !b.ready.includes(b.loading)) return "LOADING " + { human: "HUMAN", big: "BIG", small: "SMALL" }[b.loading] + " BRAIN " + b.pct + "%";
   if (!b.ready.length) return "WAKING UP...";
-  return "KATAGO " + (b.ready.includes("big") ? "BIG" : "SMALL") + " " + hw;
+  const lvl = game ? clamp(Math.round(game.st), 0, 9) : 0, want = lvl === 9 ? "big" : "human";
+  const using = b.ready.includes(want) ? want : ["big", "human", "small"].find((n) => b.ready.includes(n));
+  return "KATAGO " + { big: "FULL", human: "HUMAN", small: "SMALL" }[using] + " " + hw;
 }
 
 // ---------- the boot ----------

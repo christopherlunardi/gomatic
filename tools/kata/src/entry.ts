@@ -9,6 +9,7 @@ import { setWasmPaths } from '@tensorflow/tfjs-backend-wasm';
 import { parseKataGoModelV8 } from './loadModelV8';
 import { KataGoModelV8Tf } from './modelV8';
 import { postprocessKataGoV8 } from './evalV8';
+import { humanSlMetadataRow } from './humanSlProfile';
 
 async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
   if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
@@ -42,14 +43,21 @@ async function init(opts: { wasmPath?: string; prefer?: string[] } = {}): Promis
 }
 
 class Net {
-  model: KataGoModelV8Tf; name: string; version: number;
-  constructor(m: KataGoModelV8Tf) { this.model = m; this.name = m.modelName; this.version = m.modelVersion; }
-  // evaluate n positions of size N: spatial [n*N*N*22] (NHWC), global [n*19]; toMove[i] 1 black / 2 white
-  async eval(spatial: Float32Array, global: Float32Array, n: number, N: number, toMove: number[]) {
+  model: KataGoModelV8Tf; name: string; version: number; human: boolean;
+  constructor(m: KataGoModelV8Tf) { this.model = m; this.name = m.modelName; this.version = m.modelVersion; this.human = m.metaEncoderVersion > 0; }
+  // evaluate n positions of size N: spatial [n*N*N*22] (NHWC), global [n*19]; toMove[i] 1 black / 2 white.
+  // profile (human network only): who the network should play like, e.g. "rank_13k" (KataGo's human profiles)
+  async eval(spatial: Float32Array, global: Float32Array, n: number, N: number, toMove: number[], profile?: string) {
     const s = tf.tensor4d(spatial, [n, N, N, 22]), g = tf.tensor2d(global, [n, 19]);
-    const out = this.model.forward(s, g);
+    let m: tf.Tensor2D | undefined;
+    if (this.human) { profile = profile || 'rank_9d';
+      const rows = new Float32Array(n * 192);
+      for (let i = 0; i < n; i++) humanSlMetadataRow({ profile, nextPlayer: toMove[i] === 1 ? 'black' : 'white', boardArea: N * N, out: rows.subarray(i * 192, i * 192 + 192) });
+      m = tf.tensor2d(rows, [n, 192]);
+    }
+    const out = this.model.forward(s, g, m);
     const [pol, pas, val, sv, own] = await Promise.all([out.policy.data(), out.policyPass.data(), out.value.data(), out.scoreValue.data(), out.ownership.data()]);
-    tf.dispose([s, g, out.policy, out.policyPass, out.value, out.scoreValue, out.ownership]);
+    tf.dispose([s, g, out.policy, out.policyPass, out.value, out.scoreValue, out.ownership]); if (m) m.dispose();
     const pc = this.model.policyOutChannels, svc = this.model.scoreValueChannels, osm = this.model.postProcessParams?.outputScaleMultiplier ?? 1;
     const res = [];
     for (let i = 0; i < n; i++) {

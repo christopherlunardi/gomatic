@@ -2,6 +2,8 @@ Networks in nets/:
 - kata9x9-b18c384nbt.part0..3 (one file split in four; joined back together when loaded): KataGo's finetuned 9x9 network
   kata9x9-b18c384nbt-s6603587840-d252232394, from the KataGo project (github.com/lightvector/KataGo, release v1.13.2-kata9x9).
   Licensed under the KataGo Neural Network License below.
+- b18c384nbt-humanv0.part0..3 (one file split in four): KataGo's human-style network b18c384nbt-humanv0 from the KataGo project
+  (release v1.15.0). Licensed under the KataGo Neural Network License below.
 - g170-b6c96.bin.gz: KataGo network g170-b6c96-s175395328-d26788732 from KataGo's g170 run, released under CC0 (public domain).
 
 KataGo Neural Network License

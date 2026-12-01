@@ -44,13 +44,13 @@
   class Brain {
     constructor(net, N) { this.net = net; this.G = E.make(N); this.N = N; this.cache = new Map(); }
     // evaluate several positions at once; results cached by position (and side to move)
-    async evalMany(items) {
+    async evalMany(items, profile) {
       const G = this.G, N = this.N, todo = [], out = new Array(items.length);
-      items.forEach((it, i) => { const k = it.b.key() + "|" + (it.moves.length && it.moves[it.moves.length - 1].p === PASS ? "p" : ""); it.k = k; const c = this.cache.get(k); if (c) out[i] = c; else todo.push(i); });
+      items.forEach((it, i) => { const k = it.b.key() + "|" + (it.moves.length && it.moves[it.moves.length - 1].p === PASS ? "p" : "") + "|" + (profile || ""); it.k = k; const c = this.cache.get(k); if (c) out[i] = c; else todo.push(i); });
       if (todo.length) {
         const n = todo.length, sp = new Float32Array(n * N * N * SC), gl = new Float32Array(n * GC);
         todo.forEach((i, j) => features(G, items[i].b, items[i].moves, items[i].komi, sp, gl, j * N * N * SC, j * GC));
-        const res = await this.net.eval(sp, gl, n, N, todo.map((i) => items[i].b.turn));
+        const res = await this.net.eval(sp, gl, n, N, todo.map((i) => items[i].b.turn), profile);
         todo.forEach((i, j) => { const r = res[j]; this.cache.set(items[i].k, r); out[i] = r; });
         if (this.cache.size > 20000) this.cache.clear();
       }
@@ -73,7 +73,7 @@
     // PUCT search: visits = how many positions to read; maxMs caps the time; batch = positions per network call
     async search(rootB, moves, komi, hist, opt) {
       const G = this.G, visits = opt.visits || 1, maxMs = opt.maxMs || 5000, batch = opt.batch || 8, t0 = Date.now();
-      const [r0] = await this.evalMany([{ b: rootB, moves, komi }]);
+      const prof = opt.profile; const [r0] = await this.evalMany([{ b: rootB, moves, komi }], prof);
       const root = { b: rootB, moves, col: rootB.turn, n: 1, w: this.util(r0, rootB.turn), r: r0, kids: this.priors(rootB, r0, hist).map((k) => ({ move: k.move, P: k.P, n: 0, w: 0, vl: 0, kids: null })) };
       // a little noise-free exploration; the root's own value seeds first-play urgency
       let done = 1;
@@ -90,7 +90,7 @@
           leaves.push({ path, b, moves: mv, komi, node });
         }
         if (!leaves.length) break;
-        const evs = await this.evalMany(leaves);
+        const evs = await this.evalMany(leaves, prof);
         leaves.forEach((lf, i) => {
           const r = evs[i], node = lf.node, b = lf.b;
           let v; // value for the player who just moved into node (= opposite of b.turn)
@@ -117,15 +117,23 @@
   }
 
   // ---- strength: 0..9 (fractional allowed) ----
-  // visits = positions read a move; temp = how loosely it follows its instincts; slip = chance of a careless move (drawn from the
-  // network's top dozen moves, so mistakes look human rather than random)
+  // Levels 0-8 play with KataGo's human network set to a real player rank (it was trained on real players' games, so "12 kyu"
+  // means moves like a 12 kyu's, mistakes included): one look at the position, then a move drawn from what players of that rank
+  // play there. Level 9 is the full-strength 9x9 network reading ahead. While the human network loads (or if it can't), the small
+  // network stands in with a rough imitation (temperature and slips), which is not rank-calibrated.
   const TABLE = [
-    { visits: 1, temp: 1.5, slip: 0.30, net: "small" }, { visits: 1, temp: 1.2, slip: 0.18, net: "small" }, { visits: 1, temp: 1.0, slip: 0.10, net: "small" },
-    { visits: 4, temp: 0.9, slip: 0.05, net: "small" }, { visits: 1, temp: 0.8, slip: 0.04, net: "big" }, { visits: 8, temp: 0.5, slip: 0.02, net: "big" },
-    { visits: 24, temp: 0.3, slip: 0, net: "big" }, { visits: 64, temp: 0.12, slip: 0, net: "big" }, { visits: 160, temp: 0, slip: 0, net: "big" },
-    { visits: 400, temp: 0, slip: 0, net: "big" }];
-  const RANKS = ["30K", "24K", "18K", "13K", "9K", "5K", "1K", "3D", "6D", "PRO"];
-  function params(st) { const i = Math.max(0, Math.min(9, Math.round(st))); return Object.assign({ i }, TABLE[i]); }
+    { rank: "20k" }, { rank: "15k" }, { rank: "12k" }, { rank: "9k" }, { rank: "6k" }, { rank: "3k" }, { rank: "1k" }, { rank: "2d" }, { rank: "5d" },
+    { max: true, visits: 400, temp: 0, slip: 0, net: "big" }];
+  const STANDIN = [
+    { visits: 1, temp: 1.5, slip: 0.30 }, { visits: 1, temp: 1.2, slip: 0.18 }, { visits: 1, temp: 1.0, slip: 0.10 }, { visits: 4, temp: 0.9, slip: 0.05 },
+    { visits: 8, temp: 0.8, slip: 0.04 }, { visits: 16, temp: 0.5, slip: 0.02 }, { visits: 32, temp: 0.3, slip: 0 }, { visits: 64, temp: 0.12, slip: 0 },
+    { visits: 160, temp: 0, slip: 0 }, { visits: 400, temp: 0, slip: 0 }];
+  const RANKS = ["20K", "15K", "12K", "9K", "6K", "3K", "1K", "2D", "5D", "MAX"];
+  function params(st) {
+    const i = Math.max(0, Math.min(9, Math.round(st))), t = TABLE[i];
+    if (t.max) return Object.assign({ i }, t);
+    return { i, net: "human", profile: "rank_" + t.rank, visits: 1, temp: 1, slip: 0, standin: STANDIN[i] };
+  }
   // choose the move to play from a finished search
   function choose(root, prm, rand) {
     const kids = root.kids.filter((k) => !k.dead);
