@@ -79,6 +79,13 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
   game, AI included: the GitHub site and the studio site's demo (which copies web/) both have everything. Chris 2026-12-01: the game
   must be completely self-contained. The service worker keeps the networks in their own cache (gomatic-nets) shared across builds.
 
+## Screens (Chris 2026-12-01)
+- Always full screen, no on-screen pad (body.full): with no controller it's a touch game; keys, mouse and real controllers still work.
+  Touch devices start with the cursor hidden (mouseMode) and no "X PASS Y HINT" line.
+- Landscape only: W x 342 world, W 456..760 from the screen's shape. Held upright: drawUpright (GoMatic + a phone tipping
+  sideways, TURN ME SIDEWAYS). Manifest orientation landscape (Android locks it; iPhones ignore it, hence the screen).
+- Idea for later (Chris): a phone version where the board fills a lot of space up top. Not now.
+
 ## Controls
 - Pad/shell: d-pad move, A place, B back, X pass (asks), Y hint, Menu/Start menu. Keys: arrows/WASD, Space/Enter/Z, X/Backspace,
   P/V pass, H/C hint, Esc menu, M sound. Mouse: click; touch: first tap shows the ghost, second tap places.

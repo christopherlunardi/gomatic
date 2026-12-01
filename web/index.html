@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>GoMatic</title><meta name="description" content="The personal Go computer, from Idle Looping Studios."><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#000000"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-192.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"></head><body><meta name="claude:viewport-fit-sides" content="cover">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>GoMatic</title><meta name="description" content="The personal Go computer, from Idle Looping Studios."><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#000000"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-192.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"></head><body><meta name="claude:viewport-fit-sides" content="cover">
 <meta name="color-scheme" content="dark light">
 <style>
 /* ===== Shell: the studio's handheld. Screen on top, d-pad and buttons below (beside it sideways on phones).
@@ -62,6 +62,11 @@ body.padmode .pad,body.padmode .foot,body.inapp .pad,body.inapp .foot{display:no
 body.padmode #console,body.inapp #console{display:block;height:100%;padding:0;max-width:none}
 body.padmode .top{position:fixed;top:4px;left:12px;right:12px;width:auto;z-index:2;opacity:.6}
 body.inapp{padding:0}body.inapp .top{display:none!important}
+/* GoMatic fills the whole screen everywhere (.full, set by game.js; Chris 2026-12-01: with no controller it's a touch game, no
+   on-screen pad). Keys, mouse and real controllers still work. */
+body.full{padding:0!important;background:#000!important}body.full .pad,body.full .foot,body.full .top,body.full #console::after{display:none!important}
+body.full #console{display:block!important;height:100%!important;padding:0!important;max-width:none!important;margin:0!important}
+body.full #screenWrap{position:fixed!important;top:env(safe-area-inset-top,0px)!important;right:0!important;bottom:env(safe-area-inset-bottom,0px)!important;left:0!important;align-self:stretch!important;justify-self:stretch!important;width:auto!important;height:auto!important;max-width:none!important;aspect-ratio:auto!important;border-radius:0!important;box-shadow:none!important;margin:0!important}
 /* the installed web app (web/pwa.js adds .pwa only when it runs installed): no controller, the screen fills the display */
 body.pwa{padding:0!important;background:#000!important}body.pwa .pad,body.pwa .foot,body.pwa .top,body.pwa #console::after{display:none!important}
 body.pwa #console{display:block!important;height:100%!important;padding:0!important;max-width:none!important;margin:0!important}
@@ -161,7 +166,7 @@ body.padmode #screenWrap,body.inapp #screenWrap{position:fixed;top:0;right:0;bot
   </div>
   <p class="foot">Move <kbd>WASD</kbd> <kbd>Arrows</kbd> · Place <kbd>Space</kbd> <kbd>Enter</kbd> · Back <kbd>X</kbd> · Hint <kbd>H</kbd> · Pass <kbd>P</kbd> · Menu <kbd>Esc</kbd> · Sound <kbd>M</kbd> · Or click the board</p>
 </div>
-<script>window.GM_BUILD = 11;</script><script src="go.js"></script>
+<script>window.GM_BUILD = 12;</script><script src="go.js"></script>
 <script src="logo.js"></script>
 <script src="game.js"></script>
 <script src="pwa.js"></script></body></html>

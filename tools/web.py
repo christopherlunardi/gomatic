@@ -25,7 +25,7 @@ page = (ROOT / "index.html").read_text()
 page = page.replace('<script src="go.js">', f'<script>window.GM_BUILD = {build};</script><script src="go.js">', 1)
 for tag in ['<!DOCTYPE html>\n', '<meta charset="utf-8">\n', '<meta name="viewport" content="width=device-width,initial-scale=1">\n', "<title>GoMatic</title>\n"]: page = page.replace(tag, "", 1)
 head = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">'
         '<title>GoMatic</title><meta name="description" content="The personal Go computer, from Idle Looping Studios.">'
         '<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#000000">'
         '<link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-192.png">'

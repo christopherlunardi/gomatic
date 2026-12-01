@@ -2,8 +2,9 @@
 // The whole picture is 1-bit (black and white), drawn at a real low resolution (W x 342, W 456..640 from the screen's shape) and
 // scaled up with hard square pixels.
 "use strict";
+document.body.classList.add("full");
 const E = window.GoEngine, BLACK = E.BLACK, WHITE = E.WHITE, PASS = E.PASS;
-const H = 342; let W = 456;
+let H = 342, W = 456;
 // all drawing happens on the world canvas (wc, W x H); each frame it's copied to the screen canvas (cv, real device pixels):
 // first blown up by a whole number with hard pixels, then smoothly to the final size, so every pixel stays square and no row of a
 // letter ever drops out at odd sizes
@@ -282,18 +283,35 @@ const movesOf = (g) => g.log.map((m) => ({ p: m.p, col: m.col }));
 
 // ---------- layout ----------
 let L = null;
+// One arrangement, landscape (Chris 2026-12-01: no vertical version): the world is W x 342 with W 456..640 from the screen's
+// shape, board left, GoMatic's panel right, scaled to fill the screen with square pixels. A screen held upright gets a
+// "turn me sideways" screen instead (S.upright).
 function layout() {
   const r = cv.parentElement.getBoundingClientRect(); const asp = r.width > 0 && r.height > 0 ? r.width / r.height : 4 / 3;
-  W = clamp(Math.round(H * asp), 456, 640);
+  S.upright = asp < 0.9;
+  H = 342; W = S.upright ? 360 : clamp(Math.round(H * asp), 456, 760); if (S.upright) H = clamp(Math.round(W / asp), 460, 820);
   if (wc.width !== W || wc.height !== H) { wc.width = W; wc.height = H; ctx.imageSmoothingEnabled = false; }
   const dpr = window.devicePixelRatio || 1, cw = Math.max(1, Math.round(r.width * dpr)), ch = Math.max(1, Math.round(r.height * dpr));
   if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
   const sc = Math.min(cw / W, ch / H); VIEW.s = sc; VIEW.ox = (cw - W * sc) / 2; VIEW.oy = (ch - H * sc) / 2;
   const k = Math.max(1, Math.ceil(sc - 0.01)); if (up.width !== W * k || up.height !== H * k) { up.width = W * k; up.height = H * k; } VIEW.k = k;
-  const N = game ? game.N : 9, cell = Math.floor(224 / (N - 1)), span = cell * (N - 1), bw = span + 32;
+  const N = game ? game.N : 9;
+  const cell = Math.floor(224 / (N - 1)), span = cell * (N - 1), bw = span + 32;
   const ww = bw + 24 + 152, wh = 20 + bw + 22, wx = Math.round((W - ww) / 2), wy = 20 + Math.round((H - 20 - wh) / 2) + 2;
-  L = { N, cell, span, bw, ww, wh, wx, wy, bx: wx + 10, by: wy + 30, gx: wx + 10 + 16, gy: wy + 30 + 16, px: wx + 10 + bw + 12, pw: 142, stone: stoneArt(Math.floor(cell / 2) - 1) };
-  L.py = wy + 26;
+  L = { N, cell, span, bw, ww, wh, wx, wy, bx: wx + 10, by: wy + 30, gx: wx + 10 + 16, gy: wy + 30 + 16, px: wx + 10 + bw + 12, pw: 142, py: wy + 26, stone: stoneArt(Math.floor(cell / 2) - 1) };
+}
+// held upright: the desktop pattern, GoMatic's face and a phone turning on its side
+function drawUpright() {
+  rect(0, 0, W, H, P50);
+  const bw = 240, bh = 190, bx = Math.round((W - bw) / 2), by = Math.round((H - bh) / 2);
+  rect(bx + 3, by + 3, bw, bh, BK); rect(bx, by, bw, bh, WH); frame(bx, by, bw, bh); frame(bx + 3, by + 3, bw - 6, bh - 6, BK, 2);
+  drawFace(bx + 20, by + 24, "happy", S.t);
+  // a phone that tips from upright to sideways and back
+  const k = (Math.sin(S.t * 2) + 1) / 2, ang = -Math.PI / 2 * Math.min(1, Math.max(0, k * 1.4 - 0.2)), cx = bx + 170, cy = by + 66;
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(ang); ctx.fillStyle = BK; ctx.fillRect(-15, -26, 30, 52); ctx.fillStyle = WH; ctx.fillRect(-12, -21, 24, 40); ctx.fillStyle = BK; ctx.fillRect(-3, 22, 6, 2); ctx.restore();
+  text("TURN ME SIDEWAYS", bx + bw / 2, by + 122, { center: true, bold: true });
+  text("I ONLY FIT ON A WIDE SCREEN.", bx + bw / 2, by + 142, { center: true });
+  text("(ROTATION LOCK OFF)", bx + bw / 2, by + 158, { center: true });
 }
 const ptXY = (p) => { const [x, y] = game.G.xy(p); return [L.gx + x * L.cell, L.gy + y * L.cell]; };
 const COLS = "ABCDEFGHJKLMNOPQRST";
@@ -301,7 +319,7 @@ const ptName = (p) => { if (p === PASS) return "PASS"; const [x, y] = game.G.xy(
 
 // ---------- the game ----------
 let game = null;
-const S = { phase: "splash", t: 0, dlg: null, cursor: { x: 4, y: 4 }, hover: -1, touchGhost: -1, padMode: false, mouseMode: false,
+const S = { phase: "splash", t: 0, dlg: null, cursor: { x: 4, y: 4 }, hover: -1, touchGhost: -1, padMode: false, mouseMode: !!(navigator.maxTouchPoints || matchMedia("(pointer:coarse)").matches),
   anims: [], say: "", sayT: 0, face: "happy", faceT: 0, hint: null, search: null, searchFor: null, thinkT: 0, toast: "", toastT: 0, boot: 0, updateReady: null };
 const rand = Math.random;
 
@@ -711,7 +729,7 @@ function drawPanel() {
   else if (g.over) { btn(x, y, bw, "AGAIN", () => newGame()); btn(x + bw + 6, y, bw, "SETTINGS", () => openDialog(controlPanel(true))); }
   else { const my = g.b.turn === g.human; btn(x, y, bw, "PASS", () => doMove(PASS), my); btn(x + bw + 6, y, bw, "HINT", askHint, my); btn(x, y + 21, bw, "RESIGN", () => openDialog(confirmDialog("RESIGN THIS GAME?", "RESIGN", () => endGame({ resign: g.human })))); btn(x + bw + 6, y + 21, bw, "MENU", () => openDialog(menuDialog())); }
   y += 42;
-  if (S.padMode || !S.mouseMode) { text(g.scoring ? "A MARK  X DONE" : "X PASS  Y HINT", x + w / 2, y + 2, { center: true }); }
+  if ((S.padMode || !S.mouseMode) && !matchMedia("(pointer:coarse)").matches || S.padMode) { text(g.scoring ? "A MARK  X DONE" : "X PASS  Y HINT", x + w / 2, y + 2, { center: true }); }
   text(brainLine(), x + w / 2, y + 14, { center: true });
 }
 
@@ -777,6 +795,7 @@ function layoutForDesk() { layout(); }
 
 // ---------- draw ----------
 function draw() {
+  if (S.upright && S.phase !== "splash") return drawUpright();
   if (S.phase === "splash") return drawSplash(S.t);
   if (S.phase === "boot") return drawBoot(S.boot);
   drawDesktop(); drawMenuBar();
