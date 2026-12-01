@@ -346,7 +346,11 @@ function aiStep(dt) {
   const g = game; if (!g || g.over || g.scoring || g.b.turn !== g.ai || S.dlg) return;
   // GoMatic only ever plays with KataGo (Chris 2026-12-01): until it's ready he waits; where it can't run he says so
   if (!S.search) {
-    if (!Brain.usable()) { if (brainGone()) { if (S.sayT <= 0) say(NO_BRAIN, 99); S.face = "sad"; } else if (S.sayT <= 0) say("WAKING UP MY BRAIN...", 2); return; }
+    if (!Brain.usable()) {
+      if (brainGone()) { if (S.sayT <= 0) say(NO_BRAIN, 99); S.face = "sad"; }
+      else if (S.sayT <= 0) say(Date.now() - Tele.t0 > 30000 ? "MY BRAIN IS SLOW TO LOAD HERE. " + brainLine() : "WAKING UP MY BRAIN...", 2);
+      return;
+    }
     S.thinkT = 0; S.face = "think"; S.search = brainMove(g);
   }
   S.thinkT += dt; if (rand() < 0.12) Sound.think();

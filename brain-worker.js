@@ -97,7 +97,10 @@ self.onmessage = (e) => {
   const m = e.data;
   if (m.type === "init") {
     queue = queue.then(async () => {
-      try { S.backend = await KataNet.init({ wasmPath: "kata-wasm/", prefer: m.prefer }); } catch (err) { S.backend = "none"; }
+      // a graphics driver can hang while starting up: give it 15 seconds, then use the processor
+      const timeout = (ms) => new Promise((_, no) => setTimeout(() => no(new Error("timeout")), ms));
+      try { S.backend = await Promise.race([KataNet.init({ wasmPath: "kata-wasm/", prefer: m.prefer }), timeout(15000)]); }
+      catch (err) { try { S.backend = await KataNet.init({ wasmPath: "kata-wasm/", prefer: ["wasm", "cpu"] }); } catch (e2) { S.backend = "none"; status({ failedNet: "small", error: "no backend: " + e2 }); } }
       status();
       // the small network first (plays at once), then the human one (most levels); the 9x9 one waits until it's wanted
       loadNet("small").catch(() => {}).then(() => loadNet("human").catch(() => {})).then(() => { if (m.big) loadNet("big").catch(() => {}); });
