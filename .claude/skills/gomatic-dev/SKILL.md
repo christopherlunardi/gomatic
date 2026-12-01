@@ -54,8 +54,8 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
 
 ## The brain (KataGo, added 2026-12-01)
 - `brain-worker.js` runs in its own thread: picks the fastest backend on the device by timing (webgpu, webgl, wasm, cpu), loads
-  `nets/g170-b6c96.bin.gz` (small, CC0, 3.8 MB), then the human network `nets/b18c384nbt-humanv0.part0..3` (99 MB in four parts so
-  every host takes them), and the 9x9 network `nets/kata9x9-b18c384nbt.part0..3` (98 MB) only when wanted (level 10, hints,
+  `web/nets/g170-b6c96.bin.gz` (small, CC0, 3.8 MB), then the human network `web/nets/b18c384nbt-humanv0.part0..3` (99 MB in four parts so
+  every host takes them), and the 9x9 network `web/nets/kata9x9-b18c384nbt.part0..3` (98 MB) only when wanted (level 10, hints,
   counting). Judging (win chance, counting, hints) uses the strongest network ready. Questions: move, count (ownership for dead stones), hint. Answers carry win chance,
   lead and ownership. The big network also plays 13x13 well (checked: sensible openings); 19x19 not offered yet.
 - `brain.js` = network inputs from our Board (KataGo v7 features; ladder and pass-alive planes left empty), PUCT search with
@@ -64,8 +64,9 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
 - If the worker or networks can't run, GoMatic falls back to the light search in go.js (the game always plays).
 - Licenses: third_party/ (KataGo network license notice must ship with the networks; keep it).
 - Counting: the network's ownership marks dead stones (group average below -0.3 for its owner); GoMatic says his count.
-- Web app: networks live in nets/ only (web/nets/ is ignored); the Pages workflow copies them in; the service worker keeps them in
-  their own cache (gomatic-nets) shared across builds, so an update doesn't download 100 MB again.
+- The networks live in web/nets/ (the only copy; tools/web.py keeps that folder when it rebuilds web/), so web/ is the complete
+  game, AI included: the GitHub site and the studio site's demo (which copies web/) both have everything. Chris 2026-12-01: the game
+  must be completely self-contained. The service worker keeps the networks in their own cache (gomatic-nets) shared across builds.
 
 ## Controls
 - Pad/shell: d-pad move, A place, B back, X pass (asks), Y hint, Menu/Start menu. Keys: arrows/WASD, Space/Enter/Z, X/Backspace,
@@ -84,5 +85,5 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
    `window.GM_TEST` exposes S, game, doMove, endGame, startScoring, newGame for scripted games.
 Live link: https://claude.ai/artifact/1CJNgCchy3hmoVpqiDMoX9 (slug 0193e36e-9bda-434a-83cc-08c889fdb34c).
 3. `python3 -I tools/release.py` then `python3 -I tools/web.py`. Name check, commit, push (deploys the web app), republish the link
-   (publish index.html with files go.js, logo.js, game.js, brain.js, brain-worker.js, kata.js, kata-wasm/*, and nets/* in a second
-   call, two parts per call: the host takes 64 MiB a call).
+   (publish index.html with files go.js, logo.js, game.js: the claude.ai host refuses the network files, so that link always plays
+   with the built-in AI and says so; the real game is the GitHub site).

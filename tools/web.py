@@ -9,13 +9,17 @@ from PIL import Image, ImageDraw
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / "web"
 build = int((ROOT / "tools/build.txt").read_text().strip())
-if OUT.exists(): shutil.rmtree(OUT)
+# web/ is rebuilt from scratch, except web/nets/: the KataGo networks live there (the one copy in the repo), so web/ is the whole
+# game, AI included (the studio site's demo copies web/ as it is)
+if OUT.exists():
+    for p in OUT.iterdir():
+        if p.name == "nets": continue
+        shutil.rmtree(p) if p.is_dir() else p.unlink()
 (OUT / "icons").mkdir(parents=True)
 for f in ["go.js", "logo.js", "game.js", "brain.js", "brain-worker.js", "kata.js"]: shutil.copy(ROOT / f, OUT / f)
 shutil.copytree(ROOT / "kata-wasm", OUT / "kata-wasm")
-# the networks are copied for local testing only: web/nets/ isn't committed (they'd be stored twice); the Pages workflow copies
-# nets/ in before uploading, and the service worker caches them apart from the build
-shutil.copytree(ROOT / "nets", OUT / "nets")
+assert (OUT / "nets/g170-b6c96.bin.gz").exists(), "web/nets/ is missing the networks"
+# (the service worker caches the networks apart from the build's files, so an update doesn't download them again)
 
 page = (ROOT / "index.html").read_text()
 page = page.replace('<script src="go.js">', f'<script>window.GM_BUILD = {build};</script><script src="go.js">', 1)

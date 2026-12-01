@@ -1,4 +1,4 @@
-Networks in nets/:
+Networks in web/nets/:
 - kata9x9-b18c384nbt.part0..3 (one file split in four; joined back together when loaded): KataGo's finetuned 9x9 network
   kata9x9-b18c384nbt-s6603587840-d252232394, from the KataGo project (github.com/lightvector/KataGo, release v1.13.2-kata9x9).
   Licensed under the KataGo Neural Network License below.

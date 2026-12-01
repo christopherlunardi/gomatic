@@ -26,6 +26,6 @@ Read the workflow in `.claude/skills/gomatic-dev/SKILL.md` before changing anyth
 - `index.html` the page body: the studio's handheld shell (CSS + buttons) and the canvas. The artifact host adds doctype and head.
 - `go.js` rules (any board size via `GoEngine.make(N)`), scoring, and the built-in opponent (Monte Carlo tree search with RAVE), the fallback when KataGo can't run.
 - `game.js` everything on screen: boot, desktop, window, board, GoMatic's face and speech, dialogs, sound, input, adaptive profile.
-- `brain-worker.js` + `brain.js` + `kata.js` the KataGo brain (networks in `nets/`, licenses in `third_party/`).
+- `brain-worker.js` + `brain.js` + `kata.js` the KataGo brain (networks in `web/nets/`, licenses in `third_party/`).
 - `logo.js` the studio logo as 1-bit bitmaps, made by `tools/logo.py` from `art/logo/` (never edit by hand).
 - `web/` the installable web app for GitHub Pages, made by `tools/web.py`; never edit web/ by hand.
