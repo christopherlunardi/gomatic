@@ -176,7 +176,7 @@ const Games = (() => {
     list: () => list,
     add(rec) { list.push(rec); if (list.length > 500) list.shift(); store.set("games", list); },
     sgf(rec) {
-      const G = E.make(rec.size), you = "You", gm = "GoMatic (" + rec.level + ")";
+      const G = E.make(rec.size), you = "You", gm = "GoMatic (" + rec.level + (rec.engine === "builtin" ? ", built-in AI" : rec.engine === "standin" ? ", warming up" : "") + ")";
       let s = "(;GM[1]FF[4]CA[UTF-8]SZ[" + rec.size + "]KM[" + rec.komi + "]RU[Chinese]PB[" + (rec.human === BLACK ? you : gm) + "]PW[" + (rec.human === WHITE ? you : gm) + "]";
       s += "RE[" + rec.re + "]DT[" + new Date(rec.t).toISOString().slice(0, 10) + "]GN[GoMatic " + rec.mode + "]";
       for (const m of rec.moves) s += ";" + (m.col === BLACK ? "B" : "W") + "[" + sgfPt(rec.size, m.p, G) + "]";
@@ -186,6 +186,58 @@ const Games = (() => {
     clear() { list = []; store.set("games", list); },
   };
 })();
+
+// ---------- play data (Chris 2026-12-01: collected like the studio's other games) ----------
+// With the player's yes (asked once, switch in the menu), events go to the studio site, https://idlelooping.com/api/gomatic/
+// (api/gomatic.js in the website repo: one row per event in the Neon table gomatic_events). Anonymous: a random player id, nothing
+// else from the device. Events wait in localStorage (gomatic.outbox) until sent: at start, after each game, when the page is hidden,
+// when the device comes back online, and every 10 minutes. Not sent from claude.ai (that page can't reach other sites) or #test runs.
+// Events: session, brain (network loaded / failed, backend, how long), game (a finished game, whole), quit (a game left unfinished),
+// error. A game in progress is kept in gomatic.open; if the page closes mid-game it goes out as "quit" next time.
+const SHARE_URL = "https://idlelooping.com/api/gomatic/";
+const rid = (n = 12) => { let s = ""; for (let i = 0; i < n; i++) s += "abcdefghijklmnopqrstuvwxyz0123456789"[(Math.random() * 36) | 0]; return s; };
+const Tele = (() => {
+  let share = store.get("share", null), pid = store.get("pid", ""), out = store.get("outbox", []), busy = false, errs = 0;
+  if (!/^[a-z0-9]{12}$/.test(pid)) { pid = rid(); store.set("pid", pid); }
+  if (!Array.isArray(out)) out = [];
+  const sid = rid(8), t0 = Date.now();
+  const place = () => (window.claude || /claude/.test(location.host) ? "claude" : document.body.classList.contains("pwa") ? "app" : location.protocol === "file:" ? "file" : "web");
+  const device = () => { const u = navigator.userAgent; const os = /Android/.test(u) ? "android" : /iPhone|iPad/.test(u) ? "ios" : /Windows/.test(u) ? "windows" : /Mac/.test(u) ? "mac" : /Linux/.test(u) ? "linux" : "other";
+    return os + " " + screen.width + "x" + screen.height + "@" + (window.devicePixelRatio || 1) + (navigator.maxTouchPoints ? " touch" : "") + (S.padMode ? " pad" : ""); };
+  function add(kind, data) {
+    if (share === "no") return;
+    out.push(Object.assign({ id: rid(), kind, at: Date.now(), sid, build: window.GM_BUILD || 0, device: device().slice(0, 80), place: place() }, data));
+    if (out.length > 1000) out = out.slice(-1000); store.set("outbox", out);
+  }
+  function flush() {
+    if (share !== "yes" || busy || !out.length || place() === "claude" || place() === "file" || /test/.test(location.hash) || navigator.onLine === false) return;
+    const batch = out.slice(0, 100); busy = true;
+    fetch(SHARE_URL, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ v: 1, pid, owner: !!store.get("owner", false), events: batch }) })
+      .then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.ok) { const done = new Set([...(j.saved || []), ...(j.skipped || [])]); out = out.filter((e) => !done.has(e.id)); store.set("outbox", out); if (out.length && done.size) setTimeout(flush, 1000); } })
+      .catch(() => {}).finally(() => { busy = false; });
+  }
+  setTimeout(flush, 8000); addEventListener("online", () => setTimeout(flush, 2000)); setInterval(flush, 6e5);
+  addEventListener("visibilitychange", () => { if (document.hidden) { saveOpen(); flush(); } }); addEventListener("pagehide", () => { saveOpen(); flush(); });
+  addEventListener("error", (e) => { if (errs++ < 10) add("error", { msg: String(e.message).slice(0, 300), where: (e.filename || "").split("/").pop() + ":" + e.lineno }); });
+  addEventListener("unhandledrejection", (e) => { if (errs++ < 10) add("error", { msg: String(e.reason && e.reason.message || e.reason).slice(0, 300), where: "promise" }); });
+  return {
+    add, flush, sid, pid, t0, asked: () => share !== null, on: () => share === "yes",
+    set(v) { share = v; store.set("share", v); if (v === "yes") { if (!out.some((e) => e.kind === "session" && e.sid === sid)) session(); setTimeout(flush, 500); } else { out = []; store.set("outbox", out); } },
+  };
+})();
+function session() {
+  Tele.add("session", { w: innerWidth, h: innerHeight, lang: navigator.language, ua: navigator.userAgent.slice(0, 200), installed: document.body.classList.contains("pwa"),
+    games: (store.get("games", []) || []).length, rating: Profile.get().rating, settings: Object.assign({}, Settings), sound: !Sound.muted() });
+}
+// a game, whole: what was played, how long each move took, what GoMatic thought, hints and counting
+function gameRecord(g, extra) {
+  return Object.assign({ gid: g.gid, size: g.N, komi: g.komi, human: g.human === BLACK ? "black" : "white", mode: g.mode, st: Math.round(g.baseSt * 100) / 100,
+    stEnd: Math.round(g.st * 100) / 100, level: rankOf(g.baseSt), engine: g.engine || null, moves: g.log.length, secs: Math.round((Date.now() - g.t0) / 1000),
+    trace: g.trace, hints: g.hints, capsYou: g.b.caps[g.human], capsGoMatic: g.b.caps[g.ai] }, extra || {});
+}
+function saveOpen() { const g = game; if (g && !g.over && g.log.length) store.set("open", gameRecord(g, { result: "open" })); }
+function clearOpen() { store.set("open", null); }
+function sendQuit(g, why) { if (g && !g.over && g.log.length && !g.quitSent) { g.quitSent = true; Tele.add("quit", gameRecord(g, { why, result: "quit" })); clearOpen(); } }
 
 // ---------- settings ----------
 const Settings = Object.assign({ mode: "adaptive", level: 2, color: "black", size: 9, komi: 7.5 }, store.get("settings", {}));
@@ -207,8 +259,8 @@ const Brain = (() => {
     try { w = new Worker("brain-worker.js"); } catch (e) { st.dead = true; return; }
     w.onmessage = (e) => { const m = e.data;
       if (m.type === "status") { st.backend = m.backend; st.ready = m.ready; st.failed = m.failed;
-        if (m.loadingNet) { st.loading = m.loadingNet; st.pct = m.pct; } if (m.loadedNet) { if (st.loading === m.loadedNet) st.loading = null; if (m.loadedNet === "human" && S.phase === "play") say("BRAIN READY. NOW I PLAY LIKE A REAL PERSON."); }
-        if (m.failedNet) st.loading = null; return; }
+        if (m.loadingNet) { st.loading = m.loadingNet; st.pct = m.pct; } if (m.loadedNet) { Tele.add("brain", { net: m.loadedNet, ms: Date.now() - Tele.t0, backend: m.backend }); if (st.loading === m.loadedNet) st.loading = null; if (m.loadedNet === "human" && S.phase === "play") say("BRAIN READY. NOW I PLAY LIKE A REAL PERSON."); }
+        if (m.failedNet) { st.loading = null; Tele.add("brain", { net: m.failedNet, failed: String(m.error).slice(0, 200), backend: m.backend }); } return; }
       const cb = waits[m.id]; if (cb) { delete waits[m.id]; m.ok ? cb.ok(m) : cb.no(new Error(m.error)); } };
     w.onerror = () => { st.dead = true; for (const k in waits) { waits[k].no(new Error("worker")); delete waits[k]; } };
     w.postMessage({ type: "init" });
@@ -245,16 +297,18 @@ const S = { phase: "splash", t: 0, dlg: null, cursor: { x: 4, y: 4 }, hover: -1,
 const rand = Math.random;
 
 function newGame() {
+  if (game) sendQuit(game, "new game");
   const N = Settings.size, G = E.make(N), b = new G.Board();
   let human = Settings.color === "white" ? WHITE : Settings.color === "random" ? (rand() < 0.5 ? BLACK : WHITE) : BLACK;
   const st = Settings.mode === "adaptive" ? Profile.get().rating : Settings.level;
   game = { N, G, b, hist: new Set([b.key()]), human, ai: E.opp ? 0 : 3 - human, st, baseSt: st, komi: Settings.komi, log: [], over: false, result: null,
-    dead: new Set(), scoring: false, own: null, humanCaps: 0, first: undefined, mode: Settings.mode, t0: Date.now() };
+    dead: new Set(), scoring: false, own: null, humanCaps: 0, first: undefined, mode: Settings.mode, t0: Date.now(), gid: rid(10), trace: [], hints: [], turnT: Date.now() };
   game.ai = 3 - human; S.hint = null; S.search = null; S.cursor = { x: (N / 2) | 0, y: (N / 2) | 0 }; S.anims = [];
   layout();
   S.phase = "play"; S.dlg = null;
   say(human === BLACK ? pick(["YOUR MOVE. GOOD LUCK!", "YOU GO FIRST.", "READY WHEN YOU ARE."]) : pick(["I'LL START.", "MY MOVE FIRST.", "HERE I GO."]));
   S.face = "happy";
+  if (Brain.st.dead || (Brain.st.failed.includes("small") && Brain.st.failed.includes("human"))) say("MY KATAGO BRAIN CAN'T RUN ON THIS LINK. PLAY ON THE WEB APP FOR THE REAL ME.", 8);
 }
 const pick = (a) => a[(rand() * a.length) | 0];
 function say(s, t = 3.2) { S.say = s; S.sayT = t; }
@@ -264,7 +318,11 @@ function canPlay(p) { const g = game; return g.G.legalFull(g.b, p, g.hist); }
 function doMove(p) {
   const g = game, col = g.b.turn, before = g.b.caps[col];
   if (p !== PASS && !canPlay(p)) { Sound.bonk(); toast(g.b.c[p] ? "THAT POINT IS TAKEN" : p === g.b.ko ? "KO: PLAY ELSEWHERE FIRST" : "NOT ALLOWED THERE"); return false; }
-  const prevC = g.b.c.slice();
+  const prevC = g.b.c.slice(), now = Date.now();
+  const tr = { p: p === PASS ? "pass" : ptName(p), c: col === BLACK ? "b" : "w", ms: now - g.turnT, at: now - g.t0 };
+  if (col === g.ai && g.lastEval) Object.assign(tr, g.lastEval); g.lastEval = null;
+  if (col === g.human && S.hint) { tr.hint = ptName(S.hint.p); tr.tookHint = S.hint.p === p; }
+  g.trace.push(tr); g.turnT = now;
   g.b.play(p); g.hist.add(g.b.key()); g.log.push({ p, col }); S.hint = null;
   if (g.first === undefined && col === g.human && p !== PASS) g.first = ptName(p);
   if (p === PASS) { Sound.pass(); toast((col === g.human ? "YOU PASS" : "GOMATIC PASSES")); }
@@ -279,6 +337,7 @@ function doMove(p) {
     }
   }
   if (g.b.passes >= 2) startScoring();
+  if (g.log.length % 6 === 0) saveOpen();
   return true;
 }
 
@@ -308,9 +367,10 @@ function react(g, winAi, mv) {
   if (mv !== PASS && rand() < 0.08) say(winAi > 0.7 ? pick(["THIS IS GOING WELL.", "I LIKE MY POSITION."]) : winAi < 0.3 ? pick(["YOU'RE PLAYING WELL.", "TRICKY..."]) : pick(["HMM, HOW ABOUT THIS.", "LET'S SEE...", "INTERESTING."]));
 }
 function finishBrain(g, r) {
-  g.calibrated = r.calibrated;
+  g.calibrated = r.calibrated; g.engine = r.calibrated ? "katago" : "standin";
   const winAi = g.ai === BLACK ? r.winBlack : 1 - r.winBlack, leadAi = g.ai === BLACK ? r.leadBlack : -r.leadBlack;
   g.own = Float32Array.from(r.ownership); g.ownFromNet = true;
+  g.lastEval = { winB: Math.round(r.winBlack * 1000) / 1000, leadB: Math.round(r.leadBlack * 10) / 10, visits: r.visits, net: r.net, think: Math.round(S.thinkT * 1000) };
   // resign when truly lost (two moves running), never at the gentlest strengths
   g.lowCount = winAi < 0.03 && g.b.moves > g.N * 2 ? (g.lowCount || 0) + 1 : 0;
   if (g.lowCount >= 2 && g.st >= 3) { endGame({ resign: g.ai }); return; }
@@ -321,7 +381,7 @@ function finishBrain(g, r) {
   react(g, winAi, mv); doMove(mv);
 }
 function finishLight(g, s) {
-  g.calibrated = false;
+  g.calibrated = false; g.engine = "builtin"; g.lastEval = { winAi: Math.round(s.winrate() * 1000) / 1000, sims: s.sims, net: "builtin", think: Math.round(S.thinkT * 1000) };
   g.own = s.ownership(); g.ownFromNet = false;
   const wr = s.winrate();
   if (g.b.moves > g.N * 3 && wr < 0.04 && g.st >= 2) { endGame({ resign: g.ai }); return; }
@@ -346,8 +406,9 @@ function hintStep() {
   if (h.light) { if (!h.light.done) { h.light.step(10); return; } const r = h.light.ranked().find((m) => m.move === PASS || canPlay(m.move)); move = r ? r.move : undefined; }
   else { if (!h.res) return; if (h.game !== g) { S.searchFor = null; return; } if (h.res === "fail") { S.searchFor = { light: new g.G.Search(g.b, g.hist, { sims: 6000, komi: g.komi, maxMs: 2500 }) }; return; } move = h.res.moves.find((m) => m === PASS || canPlay(m)); }
   S.searchFor = null; if (move === undefined || g.b.turn !== g.human) return;
-  if (move === PASS) { say("I'D PASS HERE."); return; }
+  if (move === PASS) { say("I'D PASS HERE."); g.hints.push({ move: g.log.length + 1, said: "pass" }); return; }
   S.hint = { p: move, t: 0 }; say("TRY " + ptName(move) + ".");
+  g.hints.push({ move: g.log.length + 1, said: ptName(move), net: h.res && h.res.net || "builtin" });
   const [x, y] = g.G.xy(move); S.cursor = { x, y };
 }
 
@@ -366,13 +427,14 @@ function markDead(g, own, cut, net) {
   for (const p of g.G.PTS) { if (!g.b.c[p] || seen.has(p)) continue; const ch = g.b.chain(p); ch.forEach((q) => seen.add(q));
     const sign = g.b.c[p] === BLACK ? 1 : -1; let avg = 0; for (const q of ch) avg += ownAt(q) * sign; avg /= ch.length;
     if (avg < cut) ch.forEach((q) => g.dead.add(q)); }
+  g.countBy = { dead: [...g.dead].map(ptName), net: net ? "katago" : "builtin" }; g.fixes = 0;
   S.face = "happy"; const sc = score();
   say("MY COUNT: " + (sc.diff > 0 ? "BLACK" : "WHITE") + " BY " + Math.abs(sc.diff) + ". TAP GROUPS TO FIX, THEN DONE.", 30);
 }
 function toggleDead(p) {
   const g = game; if (!g.b.c[p]) return; const ch = g.b.chain(p), on = !g.dead.has(p);
   // a whole connected area of that colour goes together
-  for (const s of ch) on ? g.dead.add(s) : g.dead.delete(s); Sound.beep();
+  for (const s of ch) on ? g.dead.add(s) : g.dead.delete(s); Sound.beep(); g.fixes = (g.fixes || 0) + 1;
 }
 function score() { const g = game, a = g.b.area(g.dead); return { diff: a.diff - g.komi, black: a.black, white: a.white + g.komi, own: a.own }; }
 function endGame(how) {
@@ -384,9 +446,12 @@ function endGame(how) {
   const won = winner === g.human; g.result = { winner, margin, line, won };
   Games.add({ t: g.t0 || Date.now(), secs: Math.round((Date.now() - (g.t0 || Date.now())) / 1000), size: g.N, komi: g.komi, human: g.human, mode: g.mode,
     st: Math.round(g.baseSt * 10) / 10, level: rankOf(g.baseSt), moves: movesOf(g), dead: [...g.dead],
-    re: (winner === BLACK ? "B+" : "W+") + (how.resign ? "R" : margin), won, calibrated: g.calibrated !== false });
-  let moved = 0;
-  if (g.mode === "adaptive") moved = Profile.record(won, margin, { st: g.baseSt, size: g.N, mode: g.mode, first: g.first, caps: g.humanCaps });
+    re: (winner === BLACK ? "B+" : "W+") + (how.resign ? "R" : margin), won, calibrated: g.calibrated !== false, engine: g.engine || "katago" });
+  let moved = 0; const stBefore = Profile.get().rating;
+  if (g.mode === "adaptive" && g.engine === "katago") moved = Profile.record(won, margin, { st: g.baseSt, size: g.N, mode: g.mode, first: g.first, caps: g.humanCaps });
+  Tele.add("game", gameRecord(g, { result: (winner === BLACK ? "B+" : "W+") + (how.resign ? "R" : margin), won, resign: how.resign ? (how.resign === g.human ? "you" : "gomatic") : null,
+    count: g.countBy || null, finalDead: [...g.dead].map(ptName), fixes: g.fixes || 0, ratingBefore: stBefore, ratingAfter: Profile.get().rating }));
+  clearOpen(); setTimeout(() => Tele.flush(), 1500);
   won ? Sound.win() : Sound.lose(); S.face = won ? "sad" : "smug"; S.faceT = 0;
   const learn = g.mode === "adaptive" ? (moved > 0 ? "I'LL PLAY STRONGER NEXT GAME." : moved < 0 ? "I'LL GO A LITTLE EASIER NEXT GAME." : "") : "";
   openDialog(resultDialog(won, line, learn));
@@ -410,11 +475,17 @@ function controlPanel(first) {
   ];
   return { title: "GOMATIC SETTINGS", rows, onBack: first ? null : () => closeDialog() };
 }
+// asked once, the first time: may GoMatic send what happens in your games to the studio
+function shareDialog() {
+  return { title: "HELP GOMATIC LEARN", lines: ["MAY GOMATIC SEND HOW YOUR GAMES GO", "(MOVES, TIMES, HINTS, HIS THINKING) TO", "IDLE LOOPING STUDIOS? IT'S ANONYMOUS:", "NO NAME, NO ACCOUNT. SWITCH IT IN THE MENU."],
+    rows: [{ kind: "buttons", btns: [{ label: "SURE", def: true, act: () => { Sound.select(); Tele.set("yes"); openDialog(controlPanel(true)); } }, { label: "NO THANKS", act: () => { Sound.beep(); Tele.set("no"); openDialog(controlPanel(true)); } }] }] };
+}
 function menuDialog() {
   const g = game, live = g && !g.over && !g.scoring;
   const btns = [["RESUME", () => closeDialog()], ["NEW GAME", () => openDialog(controlPanel(false))]];
   if (live) btns.push(["PASS", () => { closeDialog(); if (g.b.turn === g.human) doMove(PASS); else toast("WAIT FOR YOUR TURN"); }], ["RESIGN", () => openDialog(confirmDialog("RESIGN THIS GAME?", "RESIGN", () => endGame({ resign: g.human })))]);
   btns.push([() => "SOUND: " + (Sound.muted() ? "OFF" : "ON"), () => { Sound.toggle(); }]);
+  btns.push([() => "SEND PLAY DATA: " + (Tele.on() ? "ON" : "OFF"), () => { Tele.set(Tele.on() ? "no" : "yes"); toast(Tele.on() ? "THANKS! PLAY DATA ON" : "PLAY DATA OFF"); }]);
   btns.push([() => "COPY MY GAMES (" + Games.list().length + ")", () => { const t = Games.all();
     if (!t) { toast("NO FINISHED GAMES YET"); return; }
     try { navigator.clipboard.writeText(t).then(() => toast("COPIED AS SGF"), () => toast("COPY DIDN'T WORK HERE")); } catch (e) { toast("COPY DIDN'T WORK HERE"); } }]);
@@ -593,7 +664,7 @@ function drawPanel() {
   drawFace(x + 4, y + 8, mood, S.t);
   text("GOMATIC", x + 52, y + 8, { bold: true });
   const lvl = g.mode === "adaptive" ? "ADAPTIVE" : "LEVEL " + (Settings.level + 1);
-  text(lvl, x + 52, y + 19); text(g.calibrated === false ? "WARMING UP" : rankLine(g.st).replace("PLAYS LIKE ", "LIKE A "), x + 52, y + 29);
+  text(lvl, x + 52, y + 19); text(g.engine === "builtin" ? "BUILT-IN AI" : g.calibrated === false ? "WARMING UP" : rankLine(g.st).replace("PLAYS LIKE ", "LIKE A "), x + 52, y + 29);
   const yours = g.human === BLACK ? "YOU: BLACK" : "YOU: WHITE"; text(yours, x + 52, y + 39);
   const status = g.over ? (g.result.won ? "YOU WON" : "I WON") : g.scoring ? "COUNTING" : S.search ? "THINKING" + ".".repeat((S.t * 3 | 0) % 4) : g.b.turn === g.human ? "YOUR MOVE" : "";
   rect(x + 52, y + 50, w - 56, 10, BK); text(status, x + 55, y + 52, { col: WH });
@@ -676,7 +747,7 @@ function startBoot() { if (S.phase !== "splash") return; Sound.ensure(); S.phase
 function endBoot() {
   S.phase = "desk"; layoutForDesk();
   const st = store.get("settings", null);
-  game = null; openDialog(controlPanel(true));
+  game = null; openDialog(Tele.asked() ? controlPanel(true) : shareDialog());
   say(Profile.get().games ? "WELCOME BACK!" : "HELLO! I'M GOMATIC.");
 }
 function layoutForDesk() { layout(); }
@@ -809,6 +880,8 @@ function loop(now) {
 }
 function boot() {
   layout(); Brain.start();
+  { const open = store.get("open", null); if (open && open.gid) { Tele.add("quit", Object.assign(open, { why: "closed", result: "quit" })); clearOpen(); } }
+  if (Tele.on()) session();
   addEventListener("resize", () => layout()); if (window.ResizeObserver) new ResizeObserver(() => layout()).observe(cv.parentElement);
   const bt = document.getElementById("buildTag"); if (bt && window.GM_BUILD) bt.textContent = "BUILD " + window.GM_BUILD;
   // test hooks: #play skips the splash and boot straight into a game; #boot skips the splash

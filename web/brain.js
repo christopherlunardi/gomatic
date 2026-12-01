@@ -138,8 +138,9 @@
   function choose(root, prm, rand) {
     const kids = root.kids.filter((k) => !k.dead);
     if (prm.visits <= 1 || root.n <= 2) {
-      // instinct only: sample the network's own policy
-      let pool = kids.slice().sort((a, b) => b.P - a.P);
+      // instinct only: sample the network's own policy, leaving out the long tail of moves almost nobody would play
+      let pool = kids.slice().sort((a, b) => b.P - a.P); const top = pool.length ? pool[0].P : 0;
+      pool = pool.filter((k, i) => i === 0 || (k.P >= 0.01 && k.P >= top * 0.04));
       if (prm.slip && rand() < prm.slip) { pool = pool.filter((k) => k.move !== PASS).slice(1, 14); if (pool.length) return pool[(rand() * pool.length) | 0].move; }
       return sample(pool.map((k) => ({ move: k.move, wgt: k.P })), prm.temp, rand);
     }

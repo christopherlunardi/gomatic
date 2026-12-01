@@ -36,6 +36,17 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
   19x19 games, so ranks on 9x9/13x13 are approximate. While it loads, the small network stands in (STANDIN table, not calibrated;
   the panel says WARMING UP).
 
+## Play data (Chris 2026-12-01: "collected nicely the same way" as the other games, "all data you think will be useful")
+- Asked once at first start (HELP GOMATIC LEARN, gomatic.share yes/no; menu SEND PLAY DATA switches it). Events queue in
+  gomatic.outbox and post to https://idlelooping.com/api/gomatic/ (api/gomatic.js in idleloopingwebsite: one row per event in the
+  Neon table gomatic_events, same database as the other games; columns pid, eid, kind, at, sid, build, device, place, size, level,
+  result, moves, data jsonb). Read it with the Neon connector. Not sent from claude.ai, file: or #test pages.
+- Events: session (screen, language, installed, rating, settings), brain (network loaded/failed, backend, ms since start), game
+  (whole game: trace of every move with ms taken and, for GoMatic's moves, win chance/lead/visits/network/think time; hints with
+  whether you took them; GoMatic's count, the final dead stones and how many fixes; level and rating before/after; captures; secs),
+  quit (a game left unfinished: new game started, or the page closed mid-game: kept in gomatic.open and sent next start), error.
+- Keep adding fields when new features come in (what's useful for tuning GoMatic and learning the player).
+
 ## Game records (Chris 2026-12-01: "collect my game data")
 - Every finished game is saved whole in localStorage gomatic.games (last 500): moves, size, komi, your color, mode, level, result,
   dead stones, date, seconds. Menu > COPY MY GAMES copies them all as SGF. FORGET ME clears games and profile. Nothing leaves the
