@@ -308,7 +308,7 @@ function newGame() {
   S.phase = "play"; S.dlg = null;
   say(human === BLACK ? pick(["YOUR MOVE. GOOD LUCK!", "YOU GO FIRST.", "READY WHEN YOU ARE."]) : pick(["I'LL START.", "MY MOVE FIRST.", "HERE I GO."]));
   S.face = "happy";
-  if (Brain.st.dead || (Brain.st.failed.includes("small") && Brain.st.failed.includes("human"))) say("MY KATAGO BRAIN CAN'T RUN ON THIS LINK. PLAY ON THE WEB APP FOR THE REAL ME.", 8);
+  if (Brain.st.dead || (Brain.st.failed.includes("small") && Brain.st.failed.includes("human"))) say(NO_BRAIN, 99);
 }
 const pick = (a) => a[(rand() * a.length) | 0];
 function say(s, t = 3.2) { S.say = s; S.sayT = t; }
@@ -344,15 +344,21 @@ function doMove(p) {
 // ---------- GoMatic's turn ----------
 function aiStep(dt) {
   const g = game; if (!g || g.over || g.scoring || g.b.turn !== g.ai || S.dlg) return;
-  if (!S.search) { S.thinkT = 0; S.face = "think"; S.search = Brain.usable() ? brainMove(g) : { light: new g.G.Search(g.b, g.hist, { sims: lightSims(g.st), komi: g.komi, maxMs: 9000 }) }; }
+  // GoMatic only ever plays with KataGo (Chris 2026-12-01): until it's ready he waits; where it can't run he says so
+  if (!S.search) {
+    if (!Brain.usable()) { if (brainGone()) { if (S.sayT <= 0) say(NO_BRAIN, 99); S.face = "sad"; } else if (S.sayT <= 0) say("WAKING UP MY BRAIN...", 2); return; }
+    S.thinkT = 0; S.face = "think"; S.search = brainMove(g);
+  }
   S.thinkT += dt; if (rand() < 0.12) Sound.think();
   const s = S.search;
   if (s.light) { if (!s.light.done) { s.light.step(12); return; } if (S.thinkT < 0.55) return; S.search = null; finishLight(g, s.light); return; }
   if (!s.res || S.thinkT < 0.55) return;
   S.search = null; if (s.game !== g) return;
-  if (s.res === "fail") { S.search = { light: new g.G.Search(g.b, g.hist, { sims: lightSims(g.st), komi: g.komi, maxMs: 9000 }) }; return; }
+  if (s.res === "fail") { S.search = null; return; }
   finishBrain(g, s.res);
 }
+const NO_BRAIN = "MY BRAIN CAN'T RUN ON THIS PAGE. PLAY ME AT CHRISTOPHERLUNARDI.GITHUB.IO/GOMATIC";
+const brainGone = () => Brain.st.dead || (Brain.st.failed.includes("small") && Brain.st.failed.includes("human") && !Brain.st.ready.length);
 // the light search's strength for a level (old scale), used only when the KataGo brain isn't available
 const lightSims = (st) => E.make(9).params(st).sims;
 function brainMove(g) {
@@ -399,12 +405,12 @@ function askHint() {
   say("LET ME THINK FOR YOU...", 2); Sound.beep();
   if (Brain.usable()) { const job = { game: g, res: null }; S.searchFor = job;
     Brain.ask("hint", { N: g.N, moves: movesOf(g), komi: g.komi }).then((r) => { job.res = r; }, () => { job.res = "fail"; }); return; }
-  S.searchFor = { light: new g.G.Search(g.b, g.hist, { sims: 6000, komi: g.komi, maxMs: 2500 }) };
+  say(brainGone() ? NO_BRAIN : "STILL WAKING UP. ASK AGAIN IN A MOMENT.", 4);
 }
 function hintStep() {
   const h = S.searchFor; if (!h) return; const g = game; let move;
   if (h.light) { if (!h.light.done) { h.light.step(10); return; } const r = h.light.ranked().find((m) => m.move === PASS || canPlay(m.move)); move = r ? r.move : undefined; }
-  else { if (!h.res) return; if (h.game !== g) { S.searchFor = null; return; } if (h.res === "fail") { S.searchFor = { light: new g.G.Search(g.b, g.hist, { sims: 6000, komi: g.komi, maxMs: 2500 }) }; return; } move = h.res.moves.find((m) => m === PASS || canPlay(m)); }
+  else { if (!h.res) return; if (h.game !== g) { S.searchFor = null; return; } if (h.res === "fail") { S.searchFor = null; say("SORRY, I LOST MY TRAIN OF THOUGHT."); return; } move = h.res.moves.find((m) => m === PASS || canPlay(m)); }
   S.searchFor = null; if (move === undefined || g.b.turn !== g.human) return;
   if (move === PASS) { say("I'D PASS HERE."); g.hints.push({ move: g.log.length + 1, said: "pass" }); return; }
   S.hint = { p: move, t: 0 }; say("TRY " + ptName(move) + ".");
@@ -417,8 +423,12 @@ function startScoring() {
   const g = game; g.scoring = true; S.search = null; g.dead = new Set();
   say("COUNTING...", 6); S.face = "think";
   const light = () => { const s = new g.G.Search(g.b, null, { sims: 3000, komi: g.komi, maxMs: 2500 }).run(); markDead(g, s.ownership(), -0.2); };
-  if (Brain.usable()) Brain.ask("count", { N: g.N, moves: movesOf(g), komi: g.komi }).then((r) => { if (game === g && g.scoring) markDead(g, r.ownership, -0.3, true); }, () => { if (game === g && g.scoring) light(); });
-  else light();
+  const ask = () => {
+    if (game !== g || !g.scoring) return;
+    if (!Brain.usable()) { if (brainGone()) light(); else setTimeout(ask, 500); return; }
+    Brain.ask("count", { N: g.N, moves: movesOf(g), komi: g.komi }).then((r) => { if (game === g && g.scoring) markDead(g, r.ownership, -0.3, true); }, () => { if (game === g && g.scoring) light(); });
+  };
+  ask();
 }
 // stones whose owner (by the estimate) is the other side are dead; own is black's view per board point (or per network index)
 function markDead(g, own, cut, net) {

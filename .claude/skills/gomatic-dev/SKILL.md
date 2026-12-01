@@ -61,7 +61,9 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
 - `brain.js` = network inputs from our Board (KataGo v7 features; ladder and pass-alive planes left empty), PUCT search with
   batching, strength table, move choice. `kata.js` + `kata-wasm/` = TensorFlow.js + the network reader, built by
   `cd tools/kata && npm install && node build.mjs` from `tools/kata/src` (adapted from web-katrain, MIT). Never edit kata.js.
-- If the worker or networks can't run, GoMatic falls back to the light search in go.js (the game always plays).
+- GoMatic only ever plays with KataGo (Chris 2026-12-01: "why would it ever be on a built in brain"). Until a network is ready he
+  waits (WAKING UP MY BRAIN); where none can run (the claude.ai link) he says to play at the GitHub site and doesn't move. The light
+  search in go.js is kept only to count a finished game on such a page.
 - Licenses: third_party/ (KataGo network license notice must ship with the networks; keep it).
 - Counting: the network's ownership marks dead stones (group average below -0.3 for its owner); GoMatic says his count.
 - The networks live in web/nets/ (the only copy; tools/web.py keeps that folder when it rebuilds web/), so web/ is the complete
