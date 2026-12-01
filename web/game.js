@@ -361,7 +361,7 @@ function aiStep(dt) {
   if (s.res === "fail") { S.search = null; return; }
   finishBrain(g, s.res);
 }
-const NO_BRAIN = "MY BRAIN CAN'T RUN ON THIS PAGE. PLAY ME AT CHRISTOPHERLUNARDI.GITHUB.IO/GOMATIC";
+const NO_BRAIN = "MY BRAIN CAN'T RUN ON THIS PAGE. TAP OPEN GOMATIC TO PLAY THE REAL ME.";
 const brainGone = () => Brain.st.dead || (Brain.st.failed.includes("small") && Brain.st.failed.includes("human") && !Brain.st.ready.length);
 // the light search's strength for a level (old scale), used only when the KataGo brain isn't available
 const lightSims = (st) => E.make(9).params(st).sims;
@@ -890,6 +890,7 @@ function loop(now) {
   if (S.dlg) S.dlg.t += dt;
   if (game && S.phase === "play") { aiStep(dt); hintStep(); }
   draw(); present();
+  { const a = document.getElementById("goHome"); if (a) { const show = S.phase !== "splash" && S.phase !== "boot" && brainGone(); if (a.hidden === show) a.hidden = !show; } }
   requestAnimationFrame(loop);
 }
 function boot() {

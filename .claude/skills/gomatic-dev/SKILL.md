@@ -7,6 +7,11 @@ description: Work on GoMatic (repo gomatic), Chris's Go game against a little 1-
 Rules that always apply: see CLAUDE.md (originality, American spelling, never touch other projects). Chris dictates by voice; "I don't
 know" is filler. Keep replies short: what changed, one question if needed. Show looks as pictures. Fable model only when he asks.
 
+## Never his name (Chris 2026-12-01, emphatic)
+- Chris's name must never appear anywhere a player can see: game text, links, page titles, SGF, data. The public link is
+  https://idlelooping.com/demos/gomatic/ (the studio site), never the GitHub Pages address (it has his name). tools/namecheck.py
+  prints PERSONAL NAME for any hit in the game's files; fix before committing.
+
 ## The look (decided 2026-12-01)
 - Pure 1-bit: black and white only, dithered patterns for gray. The world is W x 342 (W 456..640 from the screen's shape) drawn on
   `wc`, then shown on the screen canvas by a whole-number hard-pixel blow-up followed by a smooth fit (`present`), so pixels stay

@@ -19,7 +19,7 @@
 @media (prefers-color-scheme:dark){ :root{color-scheme:dark} }
 [hidden]{display:none!important}
 /* the page that hosts the game pads the top and bottom of the page by the phone's safe areas; the shell already keeps clear of them itself
-   (--st/--sb below), so that padding is taken off here or the console sits a notch too low (Chris 2026-11-18) */
+   (--st/--sb below), so that padding is taken off here or the console sits a notch too low */
 :root{padding:0!important}
 html,body{height:100%;margin:0}
 body{background:var(--shell);color:var(--ink);font-family:var(--ui);overflow:hidden;
@@ -153,11 +153,14 @@ body.padmode #screenWrap,body.inapp #screenWrap{position:fixed;top:0;right:0;bot
 
 /* ===== The game: a 1-bit world (W x 342) scaled up with hard square pixels ===== */
 #screen{width:100%;height:100%;display:block;touch-action:none;background:#000}
+/* shown only where the brain can't run (the claude.ai link): a plain link out to the real game */
+#goHome{position:absolute;left:50%;top:62%;transform:translate(-50%,-50%);padding:12px 22px;background:#fff;color:#000;border:3px solid #000;
+  box-shadow:4px 4px 0 #000;font:700 15px/1 "Courier New",monospace;letter-spacing:.08em;text-decoration:none;z-index:3}
 </style>
 
 <div id="console">
   <div class="top"><b>GoMatic</b><span id="buildTag"></span></div>
-  <div id="screenWrap"><canvas id="screen" width="456" height="342" aria-label="Game screen"></canvas></div>
+  <div id="screenWrap"><canvas id="screen" width="456" height="342" aria-label="Game screen"></canvas><a id="goHome" href="https://idlelooping.com/demos/gomatic/" target="_blank" rel="noopener" hidden>OPEN GOMATIC</a></div>
   <div class="pad" id="pad">
     <div class="dpad" id="dpad" aria-label="Direction pad"><span class="h"></span><span class="v"></span><i class="up"></i><i class="dn"></i><i class="lf"></i><i class="rt"></i></div>
     <div class="btns"><button class="btn x" id="btnX" aria-label="X button, pass">X<small>PASS</small></button><button class="btn y" id="btnY" aria-label="Y button, hint">Y<small>HINT</small></button><button class="btn a" id="btnA" aria-label="A button, place a stone">A<small>PLACE</small></button><button class="btn b" id="btnB" aria-label="B button, back">B<small>BACK</small></button></div>

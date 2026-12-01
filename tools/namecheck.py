@@ -24,6 +24,12 @@ for name, t in texts.items():
         if lw in words or lw in OURS or lw.rstrip("s") in words:
             continue
         hits.setdefault(w, set()).add(name)
+# never a personal name in anything a player can see (Chris 2026-12-01): the game's files and the built web app
+PERSONAL = re.compile(r"lunardi|christopher|\bchris\b", re.I)
+for f in [f for f in files if f in ("index.html", "game.js", "go.js", "brain.js", "brain-worker.js", "logo.js") or (f.startswith("web/") and f.endswith((".html", ".js", ".json", ".webmanifest")))]:
+    txt = open(f, encoding="utf-8", errors="ignore").read()
+    if f.endswith(".js") and not f.endswith("kata.js"): txt = re.sub(r"//[^\n]*|/\*.*?\*/", "", txt, flags=re.S)
+    for m in PERSONAL.finditer(txt): print("PERSONAL NAME in player-facing file:", f, repr(txt[max(0, m.start() - 30):m.end() + 30])); hits.setdefault("(personal name)", set()).add(f)
 if not hits:
     print("No unfamiliar proper nouns found.")
     sys.exit(0)

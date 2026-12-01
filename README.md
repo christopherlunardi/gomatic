@@ -3,7 +3,7 @@
 The personal Go computer, from Idle Looping Studios. Play Go against GoMatic, a little computer with a face, on a black-and-white
 desktop from another era. It learns how strong you are and plays to match, or you can set its level yourself.
 
-Play: https://christopherlunardi.github.io/gomatic/ (Chrome: Install app, or Add to home screen; it plays offline).
+Play: https://idlelooping.com/demos/gomatic/ (Chrome: Install app, or Add to home screen; it plays offline).
 
 - Rules: area scoring, komi 7.5, no repeating a whole-board position (superko). 9x9 and 13x13.
 - GoMatic thinks with KataGo networks running on your device (graphics chip or processor, offline). Third-party licenses: third_party/.

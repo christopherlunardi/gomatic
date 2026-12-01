@@ -4,8 +4,8 @@ Chris's Go (baduk) game from Idle Looping Studios: you play against GoMatic, a l
 1-bit desktop in the style of an early-80s personal computer. One HTML page, played:
 - from the artifact link on his phone (on-screen d-pad, A/B/X/Y, Select/Menu in the studio's handheld shell),
 - in a browser with keys, mouse or any controller,
-- on his Retroid Pocket and phones as an installed offline web app from GitHub Pages (https://christopherlunardi.github.io/gomatic/).
-Built the same way as Lexicon Signal (christopherlunardi/lexicon-signal), which is the template for how things are made and shipped.
+- on his Retroid Pocket and phones as an installed offline web app from GitHub Pages (the repo's GitHub Pages site; the public link is https://idlelooping.com/demos/gomatic/).
+Built the same way as Lexicon Signal (the lexicon-signal repo), which is the template for how things are made and shipped.
 
 Read the workflow in `.claude/skills/gomatic-dev/SKILL.md` before changing anything, and keep it up to date.
 
