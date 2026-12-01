@@ -11,7 +11,11 @@ OUT = ROOT / "web"
 build = int((ROOT / "tools/build.txt").read_text().strip())
 if OUT.exists(): shutil.rmtree(OUT)
 (OUT / "icons").mkdir(parents=True)
-for f in ["go.js", "logo.js", "game.js"]: shutil.copy(ROOT / f, OUT / f)
+for f in ["go.js", "logo.js", "game.js", "brain.js", "brain-worker.js", "kata.js"]: shutil.copy(ROOT / f, OUT / f)
+shutil.copytree(ROOT / "kata-wasm", OUT / "kata-wasm")
+# the networks are copied for local testing only: web/nets/ isn't committed (they'd be stored twice); the Pages workflow copies
+# nets/ in before uploading, and the service worker caches them apart from the build
+shutil.copytree(ROOT / "nets", OUT / "nets")
 
 page = (ROOT / "index.html").read_text()
 page = page.replace('<script src="go.js">', f'<script>window.GM_BUILD = {build};</script><script src="go.js">', 1)
@@ -79,7 +83,7 @@ icon(512, 1, "icon-512.png"); icon(192, 1, "icon-192.png"); icon(512, .75, "icon
               {"src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]}, indent=1) + "\n")
 (OUT / "version.json").write_text(json.dumps({"build": build}) + "\n")
 shutil.copy(ROOT / "tools/web/pwa.js", OUT / "pwa.js")
-files = sorted(str(p.relative_to(OUT)) for p in OUT.rglob("*") if p.is_file() and p.name != "version.json")
+files = sorted(str(p.relative_to(OUT)) for p in OUT.rglob("*") if p.is_file() and p.name != "version.json" and not str(p.relative_to(OUT)).startswith("nets/"))
 sw = (ROOT / "tools/web/sw.js").read_text().replace("__BUILD__", str(build)).replace("__FILES__", json.dumps(["./"] + files))
 (OUT / "sw.js").write_text(sw)
 (OUT / ".nojekyll").write_text("")

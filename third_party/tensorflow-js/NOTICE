@@ -1,0 +1,3 @@
+TensorFlow.js (tfjs-core, tfjs-backend-cpu, tfjs-backend-webgl, tfjs-backend-webgpu, tfjs-backend-wasm 4.22.0), bundled in kata.js
+and kata-wasm/. Copyright Google LLC. Licensed under the Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0
+The libraries' own license headers are kept at the end of kata.js.

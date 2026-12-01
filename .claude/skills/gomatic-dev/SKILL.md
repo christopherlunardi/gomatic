@@ -29,7 +29,23 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
 - Modes: ADAPTIVE (default) plays at your rating (Profile, saved in localStorage gomatic.profile: 0..9, moves after each game by
   result and margin, faster in the first 5 games and on streaks; mid-game he eases off when far ahead and pushes when behind, within
   one level) and FIXED (10 levels, NOVICE..MAXIMUM). FORGET ME in the menu clears the profile.
-- Strength (`params` in go.js): sims 60..30000 a move, temperature and slips at the low end for human-looking mistakes.
+- Strength 0..9 (`TABLE` in brain.js, ranks 30K 24K 18K 13K 9K 5K 1K 3D 6D PRO, rough): visits read per move, temperature on the
+  network's own choices, and slips (a move from the network's top dozen) for human-looking mistakes. 0-3 use the small network,
+  4-9 the big one (the small one stands in with 6x the visits while the big one loads or if it fails).
+
+## The brain (KataGo, added 2026-12-01)
+- `brain-worker.js` runs in its own thread: picks the fastest backend on the device by timing (webgpu, webgl, wasm, cpu), loads
+  `nets/g170-b6c96.bin.gz` (small, CC0, 3.8 MB) then the big 9x9 network `nets/kata9x9-b18c384nbt.part0..3` (98 MB split in four so
+  every host takes it; joined when loaded). Questions: move, count (ownership for dead stones), hint. Answers carry win chance,
+  lead and ownership. The big network also plays 13x13 well (checked: sensible openings); 19x19 not offered yet.
+- `brain.js` = network inputs from our Board (KataGo v7 features; ladder and pass-alive planes left empty), PUCT search with
+  batching, strength table, move choice. `kata.js` + `kata-wasm/` = TensorFlow.js + the network reader, built by
+  `cd tools/kata && npm install && node build.mjs` from `tools/kata/src` (adapted from web-katrain, MIT). Never edit kata.js.
+- If the worker or networks can't run, GoMatic falls back to the light search in go.js (the game always plays).
+- Licenses: third_party/ (KataGo network license notice must ship with the networks; keep it).
+- Counting: the network's ownership marks dead stones (group average below -0.3 for its owner); GoMatic says his count.
+- Web app: networks live in nets/ only (web/nets/ is ignored); the Pages workflow copies them in; the service worker keeps them in
+  their own cache (gomatic-nets) shared across builds, so an update doesn't download 100 MB again.
 
 ## Controls
 - Pad/shell: d-pad move, A place, B back, X pass (asks), Y hint, Menu/Start menu. Keys: arrows/WASD, Space/Enter/Z, X/Backspace,
@@ -37,9 +53,9 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
 - Standard gamepad mapping: 0 A, 1 B, 2 Y, 3 X, 8 Select, 9 Start.
 
 ## Next (planned with Chris 2026-12-01)
-- KataGo as the main brain, offline in the page (research how: ONNX/WebGPU/WASM), with a strength slider; adaptive mode drives it
-  and learns his habits (openings, fights, endgame). Size is fine: Chris wants high functionality over a small download.
-- 13x13 and 19x19 (the engine already takes any size; layout needs a smaller cell and stone).
+- Adaptive mode learning his habits (openings, fights, endgame) on top of the rating. Size is fine: Chris wants high functionality
+  over a small download. 19x19 later ("just 13x13 for now"); it needs a general network, not the 9x9 one.
+- Measure speed on the Retroid (panel shows KATAGO BIG/SMALL GPU/CPU).
 
 ## Every change
 1. Edit `game.js` / `go.js` / `index.html`. `node --check` both scripts. Engine tests run in node (`require('./go.js').make(9)`).
@@ -48,4 +64,5 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
    `window.GM_TEST` exposes S, game, doMove, endGame, startScoring, newGame for scripted games.
 Live link: https://claude.ai/artifact/1CJNgCchy3hmoVpqiDMoX9 (slug 0193e36e-9bda-434a-83cc-08c889fdb34c).
 3. `python3 -I tools/release.py` then `python3 -I tools/web.py`. Name check, commit, push (deploys the web app), republish the link
-   (publish index.html with files go.js, logo.js, game.js).
+   (publish index.html with files go.js, logo.js, game.js, brain.js, brain-worker.js, kata.js, kata-wasm/*, and nets/* in a second
+   call, two parts per call: the host takes 64 MiB a call).

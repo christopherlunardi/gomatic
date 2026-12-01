@@ -3,7 +3,7 @@ name: Web app
 on:
   push:
     branches: [main]
-    paths: ["web/**", ".github/workflows/pages.yml"]
+    paths: ["web/**", "nets/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,6 +21,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      # the KataGo networks are kept once in nets/ and copied into the site here
+      - run: rm -rf web/nets && cp -r nets web/nets
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web

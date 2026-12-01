@@ -15,7 +15,7 @@ OURS = {  # our own names and ordinary technical terms that the dictionary lacks
 }
 files = subprocess.run(["git", "ls-files"], capture_output=True, text=True).stdout.split()
 texts = {f: open(f, encoding="utf-8", errors="ignore").read() for f in files
-         if f not in ("tools/dict.txt", "logo.js", "web/logo.js") and not f.endswith((".png", ".jpg", ".jpeg", ".gif", ".mp3", ".mp4"))}
+         if f not in ("tools/dict.txt", "logo.js", "web/logo.js") and not f.startswith(("nets/", "kata-wasm/", "web/kata-wasm/", "third_party/")) and not f.endswith("kata.js") and not f.endswith((".png", ".jpg", ".jpeg", ".gif", ".mp3", ".mp4"))}
 texts["(commit messages)"] = subprocess.run(["git", "log", "--format=%B"], capture_output=True, text=True).stdout
 hits = {}
 for name, t in texts.items():

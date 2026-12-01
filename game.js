@@ -168,7 +168,31 @@ const Profile = (() => {
 
 // ---------- settings ----------
 const Settings = Object.assign({ mode: "adaptive", level: 2, color: "black", size: 9, komi: 7.5 }, store.get("settings", {}));
+if (![9, 13].includes(Settings.size)) Settings.size = 9;
 const saveSettings = () => store.set("settings", Settings);
+
+// ---------- the KataGo brain (brain-worker.js) ----------
+// GoMatic thinks with KataGo networks in a worker thread. Until the small network is ready, or if the worker can't run at all, he
+// falls back on the light built-in search in go.js so the game always plays.
+const RANKS = ["30K", "24K", "18K", "13K", "9K", "5K", "1K", "3D", "6D", "PRO"];
+const rankOf = (st) => RANKS[clamp(Math.round(st), 0, 9)];
+const Brain = (() => {
+  let w = null, seq = 0; const waits = {}; const st = { backend: null, ready: [], failed: [], loading: null, pct: 0, dead: false };
+  function start() {
+    if (w || st.dead) return;
+    try { w = new Worker("brain-worker.js"); } catch (e) { st.dead = true; return; }
+    w.onmessage = (e) => { const m = e.data;
+      if (m.type === "status") { st.backend = m.backend; st.ready = m.ready; st.failed = m.failed;
+        if (m.loadingNet) { st.loading = m.loadingNet; st.pct = m.pct; } if (m.loadedNet === "big") { st.loading = null; if (S.phase === "play") say("MY BIG BRAIN IS READY."); } if (m.loadedNet === "small" && st.loading === "small") st.loading = null;
+        if (m.failedNet === "big") st.loading = null; return; }
+      const cb = waits[m.id]; if (cb) { delete waits[m.id]; m.ok ? cb.ok(m) : cb.no(new Error(m.error)); } };
+    w.onerror = () => { st.dead = true; for (const k in waits) { waits[k].no(new Error("worker")); delete waits[k]; } };
+    w.postMessage({ type: "init" });
+  }
+  function ask(type, data) { return new Promise((ok, no) => { if (!w || st.dead) return no(new Error("no brain")); const id = ++seq; waits[id] = { ok, no }; w.postMessage(Object.assign({ id, type }, data)); }); }
+  return { start, ask, st, usable: () => !!w && !st.dead && st.ready.length > 0, big: () => st.ready.includes("big") };
+})();
+const movesOf = (g) => g.log.map((m) => ({ p: m.p, col: m.col }));
 
 // ---------- layout ----------
 let L = null;
@@ -236,50 +260,86 @@ function doMove(p) {
 // ---------- GoMatic's turn ----------
 function aiStep(dt) {
   const g = game; if (!g || g.over || g.scoring || g.b.turn !== g.ai || S.dlg) return;
-  if (!S.search) {
-    // adaptive mode also leans a little mid-game: ease off while far ahead, push while behind (never past one level either way)
-    S.search = new g.G.Search(g.b, g.hist, { sims: g.G.params(g.st).sims, komi: g.komi, maxMs: 9000 }); S.thinkT = 0; S.face = "think";
-  }
-  S.thinkT += dt;
-  if (!S.search.done) { S.search.step(12); if (rand() < 0.12) Sound.think(); return; }
-  if (S.thinkT < 0.55) return;
-  const s = S.search; S.search = null; g.own = s.ownership();
+  if (!S.search) { S.thinkT = 0; S.face = "think"; S.search = Brain.usable() ? brainMove(g) : { light: new g.G.Search(g.b, g.hist, { sims: lightSims(g.st), komi: g.komi, maxMs: 9000 }) }; }
+  S.thinkT += dt; if (rand() < 0.12) Sound.think();
+  const s = S.search;
+  if (s.light) { if (!s.light.done) { s.light.step(12); return; } if (S.thinkT < 0.55) return; S.search = null; finishLight(g, s.light); return; }
+  if (!s.res || S.thinkT < 0.55) return;
+  S.search = null; if (s.game !== g) return;
+  if (s.res === "fail") { S.search = { light: new g.G.Search(g.b, g.hist, { sims: lightSims(g.st), komi: g.komi, maxMs: 9000 }) }; return; }
+  finishBrain(g, s.res);
+}
+// the light search's strength for a level (old scale), used only when the KataGo brain isn't available
+const lightSims = (st) => E.make(9).params(st).sims;
+function brainMove(g) {
+  const job = { game: g, res: null };
+  Brain.ask("move", { N: g.N, moves: movesOf(g), komi: g.komi, st: g.st, maxMs: 7000 }).then((r) => { job.res = r; }, () => { job.res = "fail"; });
+  return job;
+}
+function react(g, winAi, mv) {
+  if (g.mode === "adaptive") g.st = clamp(g.baseSt + (winAi > 0.9 ? -0.8 : winAi > 0.75 ? -0.4 : winAi < 0.15 ? 0.6 : 0), g.baseSt - 1, g.baseSt + 1);
+  S.face = winAi > 0.75 ? "smug" : winAi < 0.3 ? "worried" : "happy"; S.faceT = 0;
+  if (mv !== PASS && rand() < 0.08) say(winAi > 0.7 ? pick(["THIS IS GOING WELL.", "I LIKE MY POSITION."]) : winAi < 0.3 ? pick(["YOU'RE PLAYING WELL.", "TRICKY..."]) : pick(["HMM, HOW ABOUT THIS.", "LET'S SEE...", "INTERESTING."]));
+}
+function finishBrain(g, r) {
+  const winAi = g.ai === BLACK ? r.winBlack : 1 - r.winBlack, leadAi = g.ai === BLACK ? r.leadBlack : -r.leadBlack;
+  g.own = Float32Array.from(r.ownership); g.ownFromNet = true;
+  // resign when truly lost (two moves running), never at the gentlest strengths
+  g.lowCount = winAi < 0.03 && g.b.moves > g.N * 2 ? (g.lowCount || 0) + 1 : 0;
+  if (g.lowCount >= 2 && g.st >= 3) { endGame({ resign: g.ai }); return; }
+  let mv = r.move;
+  // you passed and the count already favors GoMatic: he passes too
+  if (g.b.last === PASS && g.b.moves > 1 && leadAi > 0.5 && winAi > 0.6) mv = PASS;
+  if (mv !== PASS && !canPlay(mv)) mv = r.bestMove !== PASS && canPlay(r.bestMove) ? r.bestMove : PASS;
+  react(g, winAi, mv); doMove(mv);
+}
+function finishLight(g, s) {
+  g.own = s.ownership(); g.ownFromNet = false;
   const wr = s.winrate();
-  if (g.mode === "adaptive") g.st = clamp(g.baseSt + (wr > 0.85 ? -0.8 : wr > 0.7 ? -0.4 : wr < 0.2 ? 0.6 : 0), g.baseSt - 1, g.baseSt + 1);
-  // resign when hopeless (not at the weakest levels; they play it out)
   if (g.b.moves > g.N * 3 && wr < 0.04 && g.st >= 2) { endGame({ resign: g.ai }); return; }
   let mv = g.G.pick(s, g.st, rand);
   if (g.G.settled(g.b, g.own) && (g.b.last === PASS || g.b.moves > g.N * g.N * 0.6)) mv = PASS;
-  // you passed: if the count as it stands already wins for GoMatic, it passes too and the game ends
   if (g.b.last === PASS && g.b.moves > 1) { const d = g.b.area(g.G.deadStones(g.b, g.own)).diff - g.komi; if ((g.ai === BLACK ? d : -d) > 1 && wr > 0.55) mv = PASS; }
   if (mv !== PASS && !canPlay(mv)) mv = s.ranked().map((m) => m.move).find((m) => m === PASS || canPlay(m));
   if (mv === undefined) mv = PASS;
-  S.face = wr > 0.75 ? "smug" : wr < 0.3 ? "worried" : "happy"; S.faceT = 0;
-  if (mv !== PASS && rand() < 0.08) say(wr > 0.7 ? pick(["THIS IS GOING WELL.", "I LIKE MY POSITION."]) : wr < 0.3 ? pick(["YOU'RE PLAYING WELL.", "TRICKY..."]) : pick(["HMM, HOW ABOUT THIS.", "LET'S SEE...", "INTERESTING."]));
-  doMove(mv);
+  react(g, wr, mv); doMove(mv);
 }
 
 // ---------- hint ----------
 function askHint() {
   const g = game; if (!g || g.over || g.scoring || g.b.turn !== g.human || S.searchFor) return;
-  S.searchFor = new g.G.Search(g.b, g.hist, { sims: 6000, komi: g.komi, maxMs: 2500 }); say("LET ME THINK FOR YOU...", 2); Sound.beep();
+  say("LET ME THINK FOR YOU...", 2); Sound.beep();
+  if (Brain.usable()) { const job = { game: g, res: null }; S.searchFor = job;
+    Brain.ask("hint", { N: g.N, moves: movesOf(g), komi: g.komi }).then((r) => { job.res = r; }, () => { job.res = "fail"; }); return; }
+  S.searchFor = { light: new g.G.Search(g.b, g.hist, { sims: 6000, komi: g.komi, maxMs: 2500 }) };
 }
 function hintStep() {
-  if (!S.searchFor) return; const g = game;
-  if (!S.searchFor.done) { S.searchFor.step(10); return; }
-  const r = S.searchFor.ranked(); S.searchFor = null;
-  if (!r.length) return; const best = r.find((m) => m.move === PASS || canPlay(m.move)); if (!best) return;
-  if (best.move === PASS) { say("I'D PASS HERE."); return; }
-  S.hint = { p: best.move, t: 0 }; say("TRY " + ptName(best.move) + ".");
-  const [x, y] = g.G.xy(best.move); S.cursor = { x, y };
+  const h = S.searchFor; if (!h) return; const g = game; let move;
+  if (h.light) { if (!h.light.done) { h.light.step(10); return; } const r = h.light.ranked().find((m) => m.move === PASS || canPlay(m.move)); move = r ? r.move : undefined; }
+  else { if (!h.res) return; if (h.game !== g) { S.searchFor = null; return; } if (h.res === "fail") { S.searchFor = { light: new g.G.Search(g.b, g.hist, { sims: 6000, komi: g.komi, maxMs: 2500 }) }; return; } move = h.res.moves.find((m) => m === PASS || canPlay(m)); }
+  S.searchFor = null; if (move === undefined || g.b.turn !== g.human) return;
+  if (move === PASS) { say("I'D PASS HERE."); return; }
+  S.hint = { p: move, t: 0 }; say("TRY " + ptName(move) + ".");
+  const [x, y] = g.G.xy(move); S.cursor = { x, y };
 }
 
 // ---------- end of the game ----------
 function startScoring() {
-  const g = game; g.scoring = true; S.search = null;
-  const s = new g.G.Search(g.b, null, { sims: 1500, komi: g.komi, maxMs: 1500 }).run();
-  g.own = s.ownership(); g.dead = g.G.deadStones(g.b, g.own);
-  say("LET'S COUNT. TAP ANY GROUP YOU THINK IS DEAD, THEN DONE.", 6); S.face = "happy";
+  const g = game; g.scoring = true; S.search = null; g.dead = new Set();
+  say("COUNTING...", 6); S.face = "think";
+  const light = () => { const s = new g.G.Search(g.b, null, { sims: 3000, komi: g.komi, maxMs: 2500 }).run(); markDead(g, s.ownership(), -0.2); };
+  if (Brain.usable()) Brain.ask("count", { N: g.N, moves: movesOf(g), komi: g.komi }).then((r) => { if (game === g && g.scoring) markDead(g, r.ownership, -0.3, true); }, () => { if (game === g && g.scoring) light(); });
+  else light();
+}
+// stones whose owner (by the estimate) is the other side are dead; own is black's view per board point (or per network index)
+function markDead(g, own, cut, net) {
+  const N = g.N, ownAt = (p) => { if (!net) return own[p]; const [x, y] = g.G.xy(p); return own[y * N + x]; };
+  g.dead = new Set(); const seen = new Set();
+  for (const p of g.G.PTS) { if (!g.b.c[p] || seen.has(p)) continue; const ch = g.b.chain(p); ch.forEach((q) => seen.add(q));
+    const sign = g.b.c[p] === BLACK ? 1 : -1; let avg = 0; for (const q of ch) avg += ownAt(q) * sign; avg /= ch.length;
+    if (avg < cut) ch.forEach((q) => g.dead.add(q)); }
+  S.face = "happy"; const sc = score();
+  say("MY COUNT: " + (sc.diff > 0 ? "BLACK" : "WHITE") + " BY " + Math.abs(sc.diff) + ". TAP GROUPS TO FIX, THEN DONE.", 30);
 }
 function toggleDead(p) {
   const g = game; if (!g.b.c[p]) return; const ch = g.b.chain(p), on = !g.dead.has(p);
@@ -310,11 +370,11 @@ function controlPanel(first) {
   const rows = [
     { kind: "choice", label: "MODE", opts: ["ADAPTIVE", "FIXED"], get: () => Settings.mode === "adaptive" ? 0 : 1, set: (i) => { Settings.mode = i ? "fixed" : "adaptive"; } },
     { kind: "choice", label: "LEVEL", opts: E.LEVELS.map((n, i) => (i + 1) + " " + n), get: () => Settings.level, set: (i) => { Settings.level = i; },
-      hide: () => Settings.mode === "adaptive", note: () => "ABOUT " + E.rank(Settings.level) },
+      hide: () => Settings.mode === "adaptive", note: () => "ABOUT " + rankOf(Settings.level) },
     { kind: "text", hide: () => Settings.mode !== "adaptive", text: () => pr.games ? "I'VE LEARNED FROM " + pr.games + " GAME" + (pr.games > 1 ? "S" : "") + " WITH YOU." : "I'LL LEARN YOUR LEVEL AS WE PLAY.",
-      text2: () => "I'LL PLAY AT ABOUT " + E.rank(pr.rating) + (pr.games ? "  (W " + pr.wins + " L " + pr.losses + ")" : "") },
+      text2: () => "I'LL PLAY AT ABOUT " + rankOf(pr.rating) + (pr.games ? "  (W " + pr.wins + " L " + pr.losses + ")" : "") },
     { kind: "choice", label: "YOU PLAY", opts: ["BLACK", "WHITE", "RANDOM"], get: () => ["black", "white", "random"].indexOf(Settings.color), set: (i) => { Settings.color = ["black", "white", "random"][i]; } },
-    { kind: "choice", label: "BOARD", opts: ["9 X 9"], get: () => 0, set: () => {}, note: () => "MORE SIZES SOON" },
+    { kind: "choice", label: "BOARD", opts: ["9 X 9", "13 X 13"], get: () => Math.max(0, [9, 13].indexOf(Settings.size)), set: (i) => { Settings.size = [9, 13][i]; } },
     { kind: "buttons", btns: [{ label: "PLAY", def: true, act: () => { saveSettings(); Sound.select(); newGame(); } }].concat(first ? [] : [{ label: "CANCEL", act: () => { Sound.beep(); closeDialog(); } }]) },
   ];
   return { title: "GOMATIC SETTINGS", rows, onBack: first ? null : () => closeDialog() };
@@ -364,7 +424,7 @@ function drawDialog(d) {
       rbox(cx, yy, cw, 17, on ? BK : WH, BK, 3);
       text(label, cx + cw / 2, yy + 5, { center: true, col: on ? WH : BK });
       if (multi) { text("<", cx + 5, yy + 5, { col: on ? WH : BK }); text(">", cx + cw - 10, yy + 5, { col: on ? WH : BK }); }
-      if (r.note) text(r.note(), cx + cw / 2, yy + 20, { center: true });
+      if (r.note && r.note()) text(r.note(), cx + cw / 2, yy + 20, { center: true });
     } else if (r.kind === "buttons") {
       const n = r.btns.length, bw = r.wide ? 160 : Math.min(96, (w - 30 - (n - 1) * 8) / n), tot = n * bw + (n - 1) * 8; let bx = x + (w - tot) / 2;
       r.btns.forEach((b, i) => {
@@ -499,7 +559,7 @@ function drawPanel() {
   drawFace(x + 4, y + 8, mood, S.t);
   text("GOMATIC", x + 52, y + 8, { bold: true });
   const lvl = g.mode === "adaptive" ? "ADAPTIVE" : "LEVEL " + (Settings.level + 1);
-  text(lvl, x + 52, y + 19); text("ABOUT " + E.rank(g.st), x + 52, y + 29);
+  text(lvl, x + 52, y + 19); text("ABOUT " + rankOf(g.st), x + 52, y + 29);
   const yours = g.human === BLACK ? "YOU: BLACK" : "YOU: WHITE"; text(yours, x + 52, y + 39);
   const status = g.over ? (g.result.won ? "YOU WON" : "I WON") : g.scoring ? "COUNTING" : S.search ? "THINKING" + ".".repeat((S.t * 3 | 0) % 4) : g.b.turn === g.human ? "YOUR MOVE" : "";
   rect(x + 52, y + 50, w - 56, 10, BK); text(status, x + 55, y + 52, { col: WH });
@@ -518,12 +578,22 @@ function drawPanel() {
   y += 40;
   // buttons
   const bw = (w - 6) / 2; S.panelBtns = [];
-  const btn = (bx, by, bw, label, act, on = true) => { rbox(bx, by, bw, 17, WH, BK, 3); text(label, bx + bw / 2, by + 5, { center: true }); if (!on) rect(bx + 1, by + 1, bw - 2, 15, P25); S.panelBtns.push({ r: [bx, by, bw, 17], act, on }); };
+  const btn = (bx, by, bw, label, act, on = true) => { rbox(bx, by, bw, 17, WH, BK, 3); if (!on) { rect(bx + 2, by + 2, bw - 4, 13, P25); const tw = textW(label) + 4; rect(bx + (bw - tw) / 2, by + 4, tw, 9, WH); } text(label, bx + bw / 2, by + 5, { center: true }); S.panelBtns.push({ r: [bx, by, bw, 17], act, on }); };
   if (g.scoring) { btn(x, y, w, "DONE COUNTING", () => endGame({})); btn(x, y + 21, w, "KEEP PLAYING", () => { g.scoring = false; g.dead.clear(); g.b.passes = 0; say("OK, PLAY ON."); }); }
   else if (g.over) { btn(x, y, bw, "AGAIN", () => newGame()); btn(x + bw + 6, y, bw, "SETTINGS", () => openDialog(controlPanel(true))); }
   else { const my = g.b.turn === g.human; btn(x, y, bw, "PASS", () => doMove(PASS), my); btn(x + bw + 6, y, bw, "HINT", askHint, my); btn(x, y + 21, bw, "RESIGN", () => openDialog(confirmDialog("RESIGN THIS GAME?", "RESIGN", () => endGame({ resign: g.human })))); btn(x + bw + 6, y + 21, bw, "MENU", () => openDialog(menuDialog())); }
   y += 42;
   if (S.padMode || !S.mouseMode) { text(g.scoring ? "A MARK  X DONE" : "X PASS  Y HINT", x + w / 2, y + 2, { center: true }); }
+  text(brainLine(), x + w / 2, y + 14, { center: true });
+}
+
+// what GoMatic is thinking with, for the panel
+function brainLine() {
+  const b = Brain.st, hw = b.backend === "webgpu" || b.backend === "webgl" ? "GPU" : b.backend ? "CPU" : "";
+  if (b.dead || (!b.ready.length && b.failed.length)) return "BRAIN: BUILT-IN";
+  if (b.loading === "big" && !b.ready.includes("big")) return "LOADING BIG BRAIN " + b.pct + "%";
+  if (!b.ready.length) return "WAKING UP...";
+  return "KATAGO " + (b.ready.includes("big") ? "BIG" : "SMALL") + " " + hw;
 }
 
 // ---------- the boot ----------
@@ -702,7 +772,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 function boot() {
-  layout();
+  layout(); Brain.start();
   addEventListener("resize", () => layout()); if (window.ResizeObserver) new ResizeObserver(() => layout()).observe(cv.parentElement);
   const bt = document.getElementById("buildTag"); if (bt && window.GM_BUILD) bt.textContent = "BUILD " + window.GM_BUILD;
   // test hooks: #play skips the splash and boot straight into a game; #boot skips the splash
