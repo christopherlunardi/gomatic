@@ -86,6 +86,10 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
   sideways, TURN ME SIDEWAYS). Manifest orientation landscape (Android locks it; iPhones ignore it, hence the screen).
 - Idea for later (Chris): a phone version where the board fills a lot of space up top. Not now.
 
+## Updates
+- A new build downloads in the background (service worker) and is switched to at once when no game is under way, otherwise a few
+  seconds after that game ends (maybeUpdate). Chris 2026-12-01: updates never showed because it waited for LOAD NEW BUILD.
+
 ## Controls
 - Pad/shell: d-pad move, A place, B back, X pass (asks), Y hint, Menu/Start menu. Keys: arrows/WASD, Space/Enter/Z, X/Backspace,
   P/V pass, H/C hint, Esc menu, M sound. Mouse: click; touch: first tap shows the ghost, second tap places.

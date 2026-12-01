@@ -493,6 +493,7 @@ function endGame(how) {
   Tele.add("game", gameRecord(g, { result: (winner === BLACK ? "B+" : "W+") + (how.resign ? "R" : margin), won, resign: how.resign ? (how.resign === g.human ? "you" : "gomatic") : null,
     count: g.countBy || null, finalDead: [...g.dead].map(ptName), fixes: g.fixes || 0, ratingBefore: stBefore, ratingAfter: Profile.get().rating }));
   clearOpen(); setTimeout(() => Tele.flush(), 1500);
+  setTimeout(maybeUpdate, 4000);
   won ? Sound.win() : Sound.lose(); S.face = won ? "sad" : "smug"; S.faceT = 0;
   const learn = g.mode === "adaptive" && moved ? "NEXT GAME I'LL PLAY LIKE A " + rankOf(Profile.get().rating) + (moved > 0 ? " (UP " : " (DOWN ") + Math.abs(moved) + ")." : "";
   openDialog(resultDialog(won, line, learn));
@@ -901,7 +902,9 @@ function pollPad(dt) {
 }
 
 // ---------- updates (installed web app) ----------
-window.ssUpdateReady = (b) => { S.updateReady = b || "NEW"; if (!game || game.over) toast("NEW BUILD READY: SEE MENU"); };
+// a new build arrived in the background: switch to it right away unless a game is under way (then at the end of that game)
+window.ssUpdateReady = (b) => { S.updateReady = b || "NEW"; maybeUpdate(); };
+function maybeUpdate() { if (!S.updateReady || S.updating) return; const g = game; if (!g || g.over || !g.log.length) { S.updating = true; toast("UPDATING..."); setTimeout(reloadBuild, 600); } }
 function reloadBuild() { if (window.GM_RELOAD) window.GM_RELOAD(); else location.reload(); }
 
 // ---------- loop ----------
