@@ -1,10 +1,11 @@
 # GoMatic (repo: gomatic)
 
 Chris's Go (baduk) game from Idle Looping Studios: you play against GoMatic, a little personal computer with a face, on a
-1-bit desktop in the style of an early-80s personal computer. One HTML page, played:
-- from the artifact link on his phone (on-screen d-pad, A/B/X/Y, Select/Menu in the studio's handheld shell),
-- in a browser with keys, mouse or any controller,
-- on his Retroid Pocket and phones as an installed offline web app from GitHub Pages (the repo's GitHub Pages site; the public link is https://idlelooping.com/demos/gomatic/).
+1-bit desktop in the style of an early-80s personal computer. One HTML page, played on
+the repo's GitHub Pages site, installed as an offline web app on his phone and Retroid Pocket (on-screen d-pad, A/B/X/Y,
+Select/Menu in the studio's handheld shell; keys, mouse or any controller in a browser). No claude.ai artifact (Chris 2026-12-01:
+it can't serve the KataGo networks) and no demo on the studio site; idlelooping.com only receives the play data (api/gomatic.js)
+and shows videos.
 Built the same way as Lexicon Signal (the lexicon-signal repo), which is the template for how things are made and shipped.
 
 Read the workflow in `.claude/skills/gomatic-dev/SKILL.md` before changing anything, and keep it up to date.

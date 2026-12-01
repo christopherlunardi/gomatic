@@ -8,8 +8,8 @@ Rules that always apply: see CLAUDE.md (originality, American spelling, never to
 know" is filler. Keep replies short: what changed, one question if needed. Show looks as pictures. Fable model only when he asks.
 
 ## Never his name (Chris 2026-12-01, emphatic)
-- Chris's name must never appear anywhere a player can see: game text, links, page titles, SGF, data. The public link is
-  https://idlelooping.com/demos/gomatic/ (the studio site), never the GitHub Pages address (it has his name). tools/namecheck.py
+- Chris's name must never appear anywhere a player can see: game text, links, page titles, SGF, data. Never show or link the GitHub Pages
+  address in the game (it has his name). No studio-site demo (Chris 2026-12-01: the site hosts the data and videos only). tools/namecheck.py
   prints PERSONAL NAME for any hit in the game's files; fix before committing.
 
 ## The look (decided 2026-12-01)
@@ -90,7 +90,5 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
 2. Screenshots: serve the repo with `python3 -m http.server`, shoot with Playwright (Chrome at /usr/bin/google-chrome) at 1280x800,
    phone 390x844 with touch, and 640x480. Hashes: `#boot` (skip splash), `#desk` (settings), `#play` (straight into a game).
    `window.GM_TEST` exposes S, game, doMove, endGame, startScoring, newGame for scripted games.
-Live link: https://claude.ai/artifact/1CJNgCchy3hmoVpqiDMoX9 (slug 0193e36e-9bda-434a-83cc-08c889fdb34c).
-3. `python3 -I tools/release.py` then `python3 -I tools/web.py`. Name check, commit, push (deploys the web app), republish the link
-   (publish index.html with files go.js, logo.js, game.js: the claude.ai host refuses the network files, so that link always plays
-   with the built-in AI and says so; the real game is the GitHub site).
+3. `python3 -I tools/release.py` then `python3 -I tools/web.py`. Name check, commit, push (deploys the web app). No claude.ai artifact for
+   this game (dropped 2026-12-01: the host can't serve the networks).
