@@ -76,7 +76,7 @@ function fontSheet(col) {
 // width of a line of text: 6 px a letter (7 bold), times the scale
 const textW = (s, o = {}) => s.length * (o.bold ? 7 : 6) * (o.scale || 1) - (o.scale || 1);
 function text(s, x, y, o = {}) {
-  const sc = o.scale || 1, col = o.col || BK, f = fontSheet(col), adv = (o.bold ? 7 : 6) * sc; s = String(s).toUpperCase();
+  const sc = o.scale || 1, col = o.col || (typeof STYLES !== "undefined" ? ST().ink : BK), f = fontSheet(col), adv = (o.bold ? 7 : 6) * sc; s = String(s).toUpperCase();
   if (o.center) x -= textW(s, o) / 2; else if (o.right) x -= textW(s, o);
   x = Math.round(x); y = Math.round(y);
   for (const ch of s) {
@@ -86,9 +86,82 @@ function text(s, x, y, o = {}) {
   }
 }
 
+
+// ---------- desktop styles (workshop round 3, 2026-12-01) ----------
+// Whole desktop styles on the same layout: each draws its own desktop, windows, cards (the panel's boxes), buttons, dialogs and
+// board. Chris: "realistic desktop options... and other vibes that aren't just white" (not palette swaps). All our own drawing.
+// 1 current (the 1-bit desktop), 2 original desktop (closer to the first-generation desktop: scroll bars, resize box, rounded
+// screen corners, bold lettering, double-bordered dialogs), 3 workstation (the 90s: teal desktop, gray beveled windows, blue
+// title bar, wooden board), 4 text mode (blue text screen: line frames, bracketed buttons, highlighted selection).
+// Pick with #style-N or Settings.style.
+const STYLE_HASH = (() => { const m = /style-(\d)/.exec(location.hash); return m ? +m[1] : 0; })();
+const GRAY = "#c0c0c0", DGRAY = "#808080", NAVY = "#000080", TEAL = "#008080", WOOD = "#d8ac5a", WOODL = "#3b2810", TBLUE = "#0000a8", TGRAY = "#b8b8b8", TCYAN = "#00a8a8", TYEL = "#fcfc54";
+const STYLES = [null,
+  { id: 1, ink: BK, hi: BK, hiInk: WH, bold: false },
+  { id: 2, ink: BK, hi: BK, hiInk: WH, bold: true, bars: true, round: true },
+  { id: 3, ink: BK, hi: NAVY, hiInk: WH, bold: false, bevel: true },
+  { id: 4, ink: TGRAY, hi: TCYAN, hiInk: BK, bold: false, tmode: true },
+];
+const ST = () => STYLES[clamp(STYLE_HASH || (typeof Settings !== "undefined" && Settings.style) || 1, 1, 4)];
+function bevel(x, y, w, h, up, fill = GRAY) {
+  rect(x, y, w, h, fill);
+  rect(x, y, w, 1, up ? WH : DGRAY); rect(x, y, 1, h, up ? WH : DGRAY); rect(x, y + h - 1, w, 1, up ? BK : WH); rect(x + w - 1, y, 1, h, up ? BK : WH);
+  rect(x + 1, y + h - 2, w - 2, 1, up ? DGRAY : GRAY); rect(x + w - 2, y + 1, 1, h - 2, up ? DGRAY : GRAY);
+}
+// a double line box in text mode
+function tbox(x, y, w, h, col = TGRAY, fill = TBLUE) { rect(x, y, w, h, fill); frame(x, y, w, h, col); frame(x + 2, y + 2, w - 4, h - 4, col); }
+// a card: one of the panel's boxes
+function card(x, y, w, h) {
+  const st = ST();
+  if (st.bevel) { bevel(x, y, w, h, true); rect(x + 3, y + 3, w - 6, h - 6, WH); frame(x + 2, y + 2, w - 4, h - 4, DGRAY); return; }
+  if (st.tmode) { tbox(x, y, w, h); return; }
+  if (st.id === 2) { rect(x + 1, y + 1, w, h, BK); }
+  rect(x, y, w, h, WH); frame(x, y, w, h);
+}
+// a button; state: sel (focused or chosen), def (the default), off (not available now)
+function button(x, y, w, h, label, o = {}) {
+  const st = ST();
+  if (st.bevel) {
+    if (o.def) frame(x - 1, y - 1, w + 2, h + 2, BK);
+    bevel(x, y, w, h, !o.sel, GRAY); if (o.sel) frame(x + 3, y + 3, w - 6, h - 6, DGRAY);
+    text(label, x + w / 2 + (o.sel ? 1 : 0), y + (h - 7) / 2 + (o.sel ? 1 : 0), { center: true, col: o.off ? DGRAY : BK });
+    return;
+  }
+  if (st.tmode) {
+    if (o.sel) rect(x, y, w, h, TCYAN);
+    text("[ " + label + " ]", x + w / 2, y + (h - 7) / 2, { center: true, col: o.sel ? BK : o.off ? "#5858a8" : o.def ? TYEL : TGRAY });
+    return;
+  }
+  if (o.def) { rbox(x - 3, y - 3, w + 6, h + 6, null, BK, 3); rbox(x - 2, y - 2, w + 4, h + 4, null, BK, 3); }
+  rbox(x, y, w, h, o.sel ? BK : WH, BK, 3);
+  if (o.off && !o.sel) { rect(x + 2, y + 2, w - 4, h - 4, P25); const tw = textW(label) + 4; rect(x + (w - tw) / 2, y + (h - 9) / 2, tw, 9, WH); }
+  text(label, x + w / 2, y + (h - 7) / 2, { center: true, bold: st.bold, col: o.sel ? WH : BK });
+}
+// a dialog's frame
+function dialogFrame(x, y, w, h) {
+  const st = ST();
+  if (st.bevel) { bevel(x, y, w, h, true); rect(x + 2, y + 2, w - 4, 16, NAVY); return 18; }
+  if (st.tmode) { rect(x + 4, y + 4, w, h, BK); tbox(x, y, w, h, TGRAY, "#a8a8a8"); rect(x + 4, y + 4, w - 8, h - 8, "#a8a8a8"); return 0; }
+  rect(x + 3, y + 3, w, h, BK); rect(x, y, w, h, WH); frame(x, y, w, h); frame(x + 3, y + 3, w - 6, h - 6, BK, 2);
+  if (st.id === 2) frame(x + 6, y + 6, w - 12, h - 12);
+  return 0;
+}
+
 // ---------- stones ----------
+// the workstation style's stones: smooth shading, a soft shadow (drawn once, like the 1-bit ones)
+function stoneArtShaded(r) {
+  const d = 2 * r + 3, mk = () => { const c = document.createElement("canvas"); c.width = c.height = d; return c; };
+  const b = mk(), w = mk(), gb = mk(), gw = mk();
+  const paint = (c, base, hl, alpha) => { const g = c.getContext("2d"); g.globalAlpha = alpha;
+    g.fillStyle = "rgba(0,0,0,.35)"; g.beginPath(); g.arc(r + 2, r + 2, r, 0, 7); g.fill();
+    const gr = g.createRadialGradient(r * 0.65, r * 0.6, r * 0.1, r, r, r * 1.05); gr.addColorStop(0, hl); gr.addColorStop(1, base);
+    g.fillStyle = gr; g.beginPath(); g.arc(r + 0.5, r + 0.5, r, 0, 7); g.fill(); };
+  paint(b, "#0b0b0b", "#6a6a6a", 1); paint(w, "#cfcfcf", "#ffffff", 1); paint(gb, "#0b0b0b", "#6a6a6a", 0.45); paint(gw, "#cfcfcf", "#ffffff", 0.6);
+  return { r, b, w, gb, gw };
+}
 // each stone is a little bitmap made once: black with a shine, white with an outline and a dithered shadow
 function stoneArt(r) {
+  if (ST().bevel) return stoneArtShaded(r);
   const d = 2 * r + 1, mk = () => { const c = document.createElement("canvas"); c.width = c.height = d; return c; };
   const b = mk(), w = mk(), gb = mk(), gw = mk(), cb = b.getContext("2d"), cw = w.getContext("2d"), cgb = gb.getContext("2d"), cgw = gw.getContext("2d");
   for (let y = 0; y < d; y++) for (let x = 0; x < d; x++) {
@@ -298,19 +371,19 @@ function layout() {
   if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
   const sc = Math.min(cw / W, ch / H); VIEW.s = sc; VIEW.ox = (cw - W * sc) / 2; VIEW.oy = (ch - H * sc) / 2;
   const k = Math.max(1, Math.ceil(sc - 0.01)); if (up.width !== W * k || up.height !== H * k) { up.width = W * k; up.height = H * k; } VIEW.k = k;
-  const N = game ? game.N : 9, top = 4;
+  const N = game ? game.N : 9, top = 4, bar = ST().bars ? 16 : 0;
   const fit = (avail) => { const cell = Math.floor((avail - 32) / (N - 1)); return { cell, span: cell * (N - 1), bw: cell * (N - 1) + 32 }; };
   if (tall) {
     // upright: the board as wide as the screen at the top, GoMatic's panel under it (in thumb reach)
     const wx = 4, wy = top, ww = W - 8, wh = H - top - 4, inset = 22;
-    const f = fit(ww - 20), bx = wx + Math.round((ww - f.bw) / 2), panelH = 256;
-    const py = Math.max(wy + inset + f.bw + 12, wy + wh - panelH - 4), by = wy + inset + Math.max(4, Math.round((py - 8 - (wy + inset) - f.bw) / 2));
+    const f = fit(ww - 20 - bar), bx = wx + Math.round((ww - bar - f.bw) / 2), panelH = 256;
+    const py = Math.max(wy + inset + f.bw + 12, wy + wh - panelH - 4 - bar), by = wy + inset + Math.max(4, Math.round((py - 8 - (wy + inset) - f.bw) / 2));
     L = { tall, N, ...f, ww, wh, wx, wy, bx, by, gx: bx + 16, gy: by + 16, px: bx, pw: f.bw, py };
   } else {
     // the board as tall as the screen allows, the panel takes the rest of the width (at least 136)
     const wx = 3, wy = 3, ww = W - 2 * wx, wh = H - 2 * wy, inset = 22;
-    let f = fit(wh - inset - 8); while (ww - f.bw - 30 < 136 && f.cell > 10) f = fit(f.bw - 8 - (N - 1));
-    const bx = wx + 8, by = wy + inset + Math.round((wh - inset - 6 - f.bw) / 2), px = bx + f.bw + 10, pw = wx + ww - px - 8;
+    let f = fit(wh - inset - 8 - bar); while (ww - bar - f.bw - 30 < 136 && f.cell > 10) f = fit(f.bw - 8 - (N - 1));
+    const bx = wx + 8, by = wy + inset + Math.round((wh - inset - 6 - f.bw) / 2), px = bx + f.bw + 10, pw = wx + ww - px - 8 - bar;
     L = { tall, N, ...f, ww, wh, wx, wy, bx, by, gx: bx + 16, gy: by + 16, px, pw, py: wy + inset };
   }
   L.stone = stoneArt(Math.floor(L.cell / 2) - 1);
@@ -525,7 +598,7 @@ function skipCount() { const c = S.cnt; if (!c) return; c.done = true; S.cnt = n
 function drawCountBanner() {
   const c = S.cnt, g = game; if (!c) return;
   const w = Math.min(L.bw - 20, 240), x = L.bx + (L.bw - w) / 2, y = L.by + L.bw / 2 - 24;
-  rect(x + 3, y + 3, w, 48, BK); rect(x, y, w, 48, WH); frame(x, y, w, 48); frame(x + 2, y + 2, w - 4, 44);
+  card(x, y, w, 48);
   disc(x + 16, y + 14, 5, BK); text(String(c.b), x + 28, y + 8, { scale: 2, bold: true });
   disc(x + w / 2 + 16, y + 14, 5, BK); disc(x + w / 2 + 16, y + 14, 4, WH); text(String(c.w + (c.komi ? g.komi : 0)), x + w / 2 + 28, y + 8, { scale: 2, bold: true });
   text(c.komi ? "WHITE GETS " + g.komi + " KOMI FOR MOVING SECOND" : c.gone.size < c.dead.length ? "DEAD STONES COME OFF" : "STONES + SURROUNDED POINTS", x + w / 2, y + 34, { center: true });
@@ -610,28 +683,31 @@ function dialogGeom(d) {
 }
 function drawDialog(d) {
   const G = dialogGeom(d), { x, y, w, h } = G;
-  rect(x + 3, y + 3, w, h, BK); rect(x, y, w, h, WH); frame(x, y, w, h); frame(x + 3, y + 3, w - 6, h - 6, BK, 2);
+  const tb = dialogFrame(x, y, w, h), st = ST(), dink = st.tmode ? BK : BK, tcol = st.bevel ? WH : dink;
   let ty = y + 14;
-  if (d.big) { text(d.title, x + w / 2, ty, { center: true, bold: true, scale: 2 }); ty += 20; } else { text(d.title, x + w / 2, ty, { center: true, bold: true }); ty += 14; }
-  if (d.lines) { for (const l of d.lines) { text(l, x + w / 2, ty, { center: true }); ty += 11; } }
+  if (tb) { text(d.title, x + 8, y + 6, { bold: true, col: WH }); ty += 8; }
+  else if (d.big) { text(d.title, x + w / 2, ty, { center: true, bold: true, scale: 2, col: dink }); ty += 20; } else { text(d.title, x + w / 2, ty, { center: true, bold: true, col: dink }); ty += 14; }
+  if (tb && d.big) { text(d.title, x + w / 2, ty, { center: true, bold: true, scale: 2, col: BK }); ty += 20; }
+  if (d.lines) { for (const l of d.lines) { text(l, x + w / 2, ty, { center: true, col: dink }); ty += 11; } }
   const vis = G.rows.map((g) => g.r), selR = d.rows[d.sel];
   G.rows.forEach(({ r, y: ry, h: rh }) => {
     const yy = y + ry, on = r === selR;
-    if (r.kind === "text") { text(r.text(), x + w / 2, yy + 3, { center: true }); text(r.text2(), x + w / 2, yy + 14, { center: true }); }
+    if (r.kind === "text") { text(r.text(), x + w / 2, yy + 3, { center: true, col: dink }); text(r.text2(), x + w / 2, yy + 14, { center: true, col: dink }); }
     else if (r.kind === "choice") {
-      text(r.label, x + 16, yy + 5, { bold: true }); const cx = x + 112, cw = w - 112 - 16;
+      text(r.label, x + 16, yy + 5, { bold: true, col: dink }); const cx = x + 112, cw = w - 112 - 16;
       if (on) { rect(x + 8, yy + 6, 4, 5, BK); }
       const label = r.opts[r.get()], multi = r.opts.length > 1;
-      rbox(cx, yy, cw, 17, on ? BK : WH, BK, 3);
-      text(label, cx + cw / 2, yy + 5, { center: true, col: on ? WH : BK });
-      if (multi) { text("<", cx + 5, yy + 5, { col: on ? WH : BK }); text(">", cx + cw - 10, yy + 5, { col: on ? WH : BK }); }
-      if (r.note && r.note()) text(r.note(), cx + cw / 2, yy + 20, { center: true });
+      if (st.bevel) { bevel(cx, yy, cw, 17, false, on ? NAVY : WH); } else if (st.tmode) { rect(cx, yy, cw, 17, on ? TCYAN : BK); } else rbox(cx, yy, cw, 17, on ? BK : WH, BK, 3);
+      const cc = st.bevel ? (on ? WH : BK) : st.tmode ? (on ? BK : TGRAY) : on ? WH : BK;
+      text(label, cx + cw / 2, yy + 5, { center: true, col: cc });
+      if (multi) { text("<", cx + 5, yy + 5, { col: cc }); text(">", cx + cw - 10, yy + 5, { col: cc }); }
+      if (r.note && r.note()) text(r.note(), cx + cw / 2, yy + 20, { center: true, col: dink });
     } else if (r.kind === "buttons") {
       const n = r.btns.length, bw = r.wide ? 160 : Math.min(96, (w - 30 - (n - 1) * 8) / n), tot = n * bw + (n - 1) * 8; let bx = x + (w - tot) / 2;
       r.btns.forEach((b, i) => {
         const lab = typeof b.label === "function" ? b.label() : b.label, sel = on && d.bsel === i;
-        if (b.def) rbox(bx - 3, yy - 3, bw + 6, 23, null, BK, 3), rbox(bx - 2, yy - 2, bw + 4, 21, null, BK, 3);
-        rbox(bx, yy, bw, 17, sel ? BK : WH, BK, 3); text(lab, bx + bw / 2, yy + 5, { center: true, col: sel ? WH : BK });
+        if (st.tmode) { if (sel) rect(bx, yy, bw, 17, TBLUE); text("[ " + lab + " ]", bx + bw / 2, yy + 5, { center: true, col: sel ? TYEL : BK }); }
+        else button(bx, yy, bw, 17, lab, { sel, def: b.def });
         b._r = [bx, yy, bw, 17]; bx += bw + 8;
       });
     }
@@ -700,9 +776,28 @@ function drawFace(x, y, mood, t) {
 }
 
 // ---------- the desktop, window and board ----------
-function drawDesktop() { rect(0, 0, W, H, P50); }
+function drawDesktop() { const st = ST(); rect(0, 0, W, H, st.bevel ? TEAL : st.tmode ? TBLUE : P50); if (st.tmode) for (let y = 0; y < H; y += 9) for (let x = (y / 9 & 1) * 3; x < W; x += 6) rect(x, y + 4, 1, 1, "#0000d0"); }
 function drawWindow(x, y, w, h, title) {
+  const st = ST();
+  if (st.bevel) {
+    bevel(x, y, w, h, true); const g = ctx.createLinearGradient(x, 0, x + w, 0); g.addColorStop(0, NAVY); g.addColorStop(1, "#1084d0");
+    ctx.fillStyle = g; ctx.fillRect(x + 3, y + 3, w - 6, 16); text(title, x + 8, y + 7, { bold: true, col: WH });
+    for (let i = 0; i < 3; i++) { const bx = x + w - 22 - i * 18; bevel(bx, y + 5, 16, 12, true); if (i === 0) { for (let k = 0; k < 6; k++) { rect(bx + 5 + k, y + 8 + k, 2, 1, BK); rect(bx + 10 - k, y + 8 + k, 2, 1, BK); } } else if (i === 1) frame(bx + 4, y + 7, 8, 7, BK); else rect(bx + 4, y + 13, 6, 2, BK); }
+    rect(x + 3, y + 20, w - 6, h - 23, GRAY); return;
+  }
+  if (st.tmode) { tbox(x, y, w, h, TGRAY); const tw = textW(title) + 12; rect(x + (w - tw) / 2, y, tw, 9, TBLUE); text(title, x + w / 2, y + 1, { center: true, col: TYEL }); return; }
+  if (st.id === 2) rect(x + 2, y + 2, w, h, BK);
   rect(x + 1, y + 1, w + 1, h + 1, BK); rect(x, y, w, h, WH); frame(x, y, w, h);
+  if (st.bars) {
+    // the first-generation window: scroll bars down the right and along the bottom, a resize box in the corner
+    const sx = x + w - 16, sy = y + h - 16;
+    rect(sx, y + 19, 1, h - 19, BK); rect(x, sy, w, 1, BK);
+    rect(sx + 1, y + 36, 15, sy - y - 52, P50); rect(x + 17, sy + 1, sx - x - 33, 15, P50);
+    const arrow = (ax, ay, dir) => { rect(ax, ay, 15, 15, WH); frame(ax, ay, 15, 15); for (let i = 0; i < 4; i++) { const l = 1 + 2 * i;
+      if (dir === "up") rect(ax + 7 - i, ay + 4 + i, l, 1, BK); else if (dir === "dn") rect(ax + 7 - i, ay + 10 - i, l, 1, BK); else if (dir === "lf") rect(ax + 4 + i, ay + 7 - i, 1, l, BK); else rect(ax + 10 - i, ay + 7 - i, 1, l, BK); } };
+    arrow(sx + 1, y + 20, "up"); arrow(sx + 1, sy - 16, "dn"); arrow(x + 1, sy + 1, "lf"); arrow(sx - 16, sy + 1, "rt");
+    rect(sx + 1, sy + 1, 15, 15, WH); frame(sx + 4, sy + 4, 7, 7); rect(sx + 7, sy + 7, 6, 6, WH); frame(sx + 7, sy + 7, 6, 6);
+  }
   // title bar: stripes, a close box at the left, the title on a white gap
   rect(x + 1, y + 1, w - 2, 18, WH); for (let i = 0; i < 6; i++) rect(x + 2, y + 4 + i * 2, w - 4, 1, BK);
   rect(x + 8, y + 3, 13, 13, WH); frame(x + 9, y + 4, 11, 11);
@@ -713,13 +808,17 @@ function drawWindow(x, y, w, h, title) {
 function mark(x, y, o) { if (o > 0) rect(x - 3, y - 3, 7, 7, BK); else { rect(x - 3, y - 3, 7, 7, WH); frame(x - 3, y - 3, 7, 7); } }
 function drawBoard() {
   const g = game, { bx, by, bw, gx, gy, cell, N, stone } = L;
-  rect(bx + 2, by + 2, bw, bw, BK); rect(bx, by, bw, bw, WH); frame(bx, by, bw, bw);
-  for (let i = 0; i < N; i++) { rect(gx, gy + i * cell, (N - 1) * cell + 1, 1, BK); rect(gx + i * cell, gy, 1, (N - 1) * cell + 1, BK); }
-  rect(gx - 1, gy - 1, (N - 1) * cell + 3, 1, BK); rect(gx - 1, gy + (N - 1) * cell + 1, (N - 1) * cell + 3, 1, BK);
-  rect(gx - 1, gy - 1, 1, (N - 1) * cell + 3, BK); rect(gx + (N - 1) * cell + 1, gy - 1, 1, (N - 1) * cell + 3, BK);
+  const st = ST(), bg = st.bevel ? WOOD : st.tmode ? "#000060" : WH, ln = st.bevel ? WOODL : st.tmode ? TGRAY : BK;
+  if (st.bevel) { bevel(bx - 2, by - 2, bw + 4, bw + 4, false); rect(bx, by, bw, bw, WOOD); for (let i = 0; i < bw; i += 3) rect(bx, by + i, bw, 1, i % 7 ? "#d3a654" : "#dcb468"); }
+  else if (st.tmode) tbox(bx, by, bw, bw, TGRAY, bg);
+  else { rect(bx + 2, by + 2, bw, bw, BK); rect(bx, by, bw, bw, WH); frame(bx, by, bw, bw); }
+  for (let i = 0; i < N; i++) { rect(gx, gy + i * cell, (N - 1) * cell + 1, 1, ln); rect(gx + i * cell, gy, 1, (N - 1) * cell + 1, ln); }
+  rect(gx - 1, gy - 1, (N - 1) * cell + 3, 1, ln); rect(gx - 1, gy + (N - 1) * cell + 1, (N - 1) * cell + 3, 1, ln);
+  rect(gx - 1, gy - 1, 1, (N - 1) * cell + 3, ln); rect(gx + (N - 1) * cell + 1, gy - 1, 1, (N - 1) * cell + 3, ln);
   const stars = N === 9 ? [[2, 2], [6, 2], [4, 4], [2, 6], [6, 6]] : N === 13 ? [[3, 3], [9, 3], [6, 6], [3, 9], [9, 9]] : [[3, 3], [9, 3], [15, 3], [3, 9], [9, 9], [15, 9], [3, 15], [9, 15], [15, 15]];
-  for (const [x, y] of stars) rect(gx + x * cell - 1, gy + y * cell - 1, 3, 3, BK);
-  for (let i = 0; i < N; i++) { text(COLS[i], gx + i * cell, by + 4, { center: true }); text(String(N - i), bx + 7, gy + i * cell - 3, { center: true }); }
+  for (const [x, y] of stars) rect(gx + x * cell - 1, gy + y * cell - 1, 3, 3, ln);
+  const lab = st.bevel ? WOODL : st.tmode ? TYEL : BK;
+  for (let i = 0; i < N; i++) { text(COLS[i], gx + i * cell, by + 4, { center: true, col: lab }); text(String(N - i), bx + 7, gy + i * cell - 3, { center: true, col: lab }); }
   const dead = g.scoring || g.over ? g.dead : null, sc = g.scoring || (g.over && !g.result.line.includes("RESIGN")) ? g.b.area(g.dead) : null;
   const animP = new Set(S.anims.filter((a) => a.k === "drop").map((a) => a.p));
   for (const p of g.G.PTS) {
@@ -754,23 +853,24 @@ function drawBoard() {
 function drawPanel() {
   const g = game, x = L.px, w = L.pw; let y = L.py;
   // GoMatic and what he's saying
-  rect(x, y, w, 64, WH); frame(x, y, w, 64);
+  card(x, y, w, 64);
   const mood = S.faceT > 0 || S.face !== "happy" ? S.face : "happy";
+  if (ST().tmode) rect(x + 5, y + 6, 44, 52, "#a8a8a8");
   drawFace(x + 4, y + 8, mood, S.t);
-  text("GOMATIC", x + 52, y + 8, { bold: true });
+  text("GOMATIC", x + 52, y + 8, { bold: true, col: ST().tmode ? TYEL : undefined });
   const lvl = g.mode === "adaptive" ? "ADAPTIVE" : "LEVEL " + (Settings.level + 1);
   text(lvl, x + 52, y + 19); text(g.engine === "builtin" ? "BUILT-IN AI" : g.calibrated === false ? "WARMING UP" : rankLine(g.baseSt).replace("PLAYS LIKE ", "LIKE A "), x + 52, y + 29);
   const yours = g.human === BLACK ? "YOU: BLACK" : "YOU: WHITE"; text(yours, x + 52, y + 39);
   const status = g.over ? (g.result.won ? "YOU WON" : "I WON") : g.scoring ? "COUNTING" : S.search ? "THINKING" + ".".repeat((S.t * 3 | 0) % 4) : g.b.turn === g.human ? "YOUR MOVE" : "";
-  rect(x + 52, y + 50, w - 56, 10, BK); text(status, x + 55, y + 52, { col: WH });
+  rect(x + 52, y + 50, w - 56, 10, ST().hi); text(status, x + 55, y + 52, { col: ST().hiInk });
   y += 68;
   // the speech line
-  rect(x, y, w, 40, WH); frame(x, y, w, 40);
+  card(x, y, w, 40);
   if (S.say) { const words = S.say.split(" "), lines = []; let ln = ""; for (const wd of words) { if ((ln + " " + wd).trim().length * 6 > w - 10) { lines.push(ln); ln = wd; } else ln = (ln + " " + wd).trim(); } lines.push(ln);
     lines.slice(0, 3).forEach((l, i) => text(l, x + 5, y + 5 + i * 11)); }
   y += 44;
   // captures and move
-  rect(x, y, w, 36, WH); frame(x, y, w, 36);
+  card(x, y, w, 36);
   const mini = (cx, cy, col) => { disc(cx, cy, 3, BK); if (col === WHITE) disc(cx, cy, 2, WH); };
   mini(x + 9, y + 9, g.human); text("YOU", x + 16, y + 6); text(String(g.b.caps[g.human]), x + w - 8, y + 6, { right: true });
   mini(x + 9, y + 20, g.ai); text("GOMATIC", x + 16, y + 17); text(String(g.b.caps[g.ai]), x + w - 8, y + 17, { right: true });
@@ -778,12 +878,13 @@ function drawPanel() {
   y += 40;
   // who's ahead (Chris picked "win chance" in the 2026-12-01 workshop): GoMatic's own estimate after each of his moves
   if (g.est && !g.over) {
-    rect(x, y, w, 28, WH); frame(x, y, w, 28);
+    card(x, y, w, 28);
     const youW = g.human === BLACK ? g.est.winB : 1 - g.est.winB, lead = (g.human === BLACK ? 1 : -1) * g.est.leadB;
     {
       text("YOU " + Math.round(youW * 100) + "%", x + 5, y + 4); text(Math.round((1 - youW) * 100) + "% GOMATIC", x + w - 5, y + 4, { right: true });
-      const bx = x + 5, bw2 = w - 10; frame(bx, y + 15, bw2, 9); rect(bx + 1, y + 16, Math.round((bw2 - 2) * youW), 7, BK); rect(bx + 1 + Math.round((bw2 - 2) * youW), y + 16, bw2 - 2 - Math.round((bw2 - 2) * youW), 7, P25);
-      rect(bx + Math.round(bw2 / 2), y + 13, 1, 13, BK);
+      const st = ST(), fg = st.bevel ? NAVY : st.tmode ? TCYAN : BK, bk = st.bevel ? WH : st.tmode ? TBLUE : P25, ln = st.tmode ? TGRAY : BK;
+      const bx = x + 5, bw2 = w - 10, fw = Math.round((bw2 - 2) * youW); frame(bx, y + 15, bw2, 9, ln); rect(bx + 1, y + 16, fw, 7, fg); rect(bx + 1 + fw, y + 16, bw2 - 2 - fw, 7, bk);
+      rect(bx + Math.round(bw2 / 2), y + 13, 1, 13, ln);
     }
     y += 32;
   }
@@ -791,15 +892,13 @@ function drawPanel() {
   const bw = (w - 6) / 2; S.panelBtns = [];
   const btn = (bx, by, bw, label, act, on = true) => {
     const i = S.panelBtns.length, foc = S.focus === i && !S.mouseMode;
-    rbox(bx, by, bw, 17, foc ? BK : WH, BK, 3);
-    if (!on && !foc) { rect(bx + 2, by + 2, bw - 4, 13, P25); const tw = textW(label) + 4; rect(bx + (bw - tw) / 2, by + 4, tw, 9, WH); }
-    text(label, bx + bw / 2, by + 5, { center: true, col: foc ? WH : BK }); S.panelBtns.push({ r: [bx, by, bw, 17], act, on }); };
-  if (S.cnt) { text("COUNTING... TAP TO SKIP", x + w / 2, y + 5, { center: true, col: BK }); }
+    button(bx, by, bw, 17, label, { sel: foc, off: !on }); S.panelBtns.push({ r: [bx, by, bw, 17], act, on }); };
+  if (S.cnt) { text("COUNTING... TAP TO SKIP", x + w / 2, y + 5, { center: true, col: ST().tmode ? TGRAY : BK }); }
   else if (g.scoring) { btn(x, y, w, "DONE COUNTING", () => endGame({})); btn(x, y + 21, w, "KEEP PLAYING", () => { g.scoring = false; g.dead.clear(); g.b.passes = 0; say("OK, PLAY ON."); }); }
   else if (g.over) { btn(x, y, bw, "AGAIN", () => newGame()); btn(x + bw + 6, y, bw, "SETTINGS", () => openDialog(controlPanel(true))); }
   else { const my = g.b.turn === g.human; btn(x, y, bw, "PASS", () => doMove(PASS), my); btn(x + bw + 6, y, bw, "HINT", askHint, my); btn(x, y + 21, bw, "RESIGN", () => openDialog(confirmDialog("RESIGN THIS GAME?", "RESIGN", () => endGame({ resign: g.human })))); btn(x + bw + 6, y + 21, bw, "MENU", () => openDialog(menuDialog())); }
   y += 42;
-  const ink = BK;
+  const ink = ST().tmode ? TGRAY : BK;
   if ((S.padMode || !S.mouseMode) && !matchMedia("(pointer:coarse)").matches || S.padMode) { text(S.cnt ? "" : g.scoring ? "A MARK  X DONE" : S.focus >= 0 ? "LEFT: BACK TO BOARD" : "RIGHT EDGE: BUTTONS", x + w / 2, y + 2, { center: true, col: ink }); }
   text(brainLine(), x + w / 2, y + 14, { center: true, col: ink });
 }
@@ -881,15 +980,15 @@ function drawHome() {
     const x0 = tall ? (W - iw) / 2 : (W - tot) / 2, y0 = tall ? top + (H - top - tot) / 2 : top + (H - top) / 2 - 44;
     HOME_ITEMS.forEach(([label], i) => {
       const x = Math.round(tall ? x0 : x0 + i * (iw + gap)), y = Math.round(tall ? y0 + i * (70 + gap) : y0);
-      rect(x + 2, y + 2, iw, 52, BK); rect(x, y, iw, 52, WH); frame(x, y, iw, 52);
+      card(x, y, iw, 52);
       if (i === 0) drawFace(x + 10, y + 3, "happy", S.t);
       else if (i === 1) { for (let k = 0; k < 3; k++) { rect(x + 14, y + 14 + k * 10, 36, 2, BK); rect(x + 18 + ((S.t * 0 + k * 11) % 26), y + 11 + k * 10, 5, 8, BK); } }
       else { disc(x + 24, y + 26, 10, BK); disc(x + 40, y + 26, 10, BK); disc(x + 40, y + 26, 9, WH); rect(x + 30, y + 24, 4, 1, WH); }
       const on = sel === i, tw = textW(label, { bold: true }) + 8;
-      rect(x + iw / 2 - tw / 2, y + 58, tw, 11, on ? BK : WH); text(label, x + iw / 2, y + 60, { center: true, bold: true, col: on ? WH : BK });
+      const st = ST(); rect(x + iw / 2 - tw / 2, y + 58, tw, 11, on ? st.hi : st.tmode ? TBLUE : st.bevel ? TEAL : WH); text(label, x + iw / 2, y + 60, { center: true, bold: true, col: on ? st.hiInk : st.tmode ? TGRAY : st.bevel ? WH : BK });
       S.homeHit.push([x - 6, y - 4, iw + 12, 76, i]);
     });
-    const msg = S.say || "PICK ONE.", w = textW(msg) + 16; rect(W / 2 - w / 2, H - 26, w, 15, WH); frame(W / 2 - w / 2, H - 26, w, 15); text(msg, W / 2, H - 22, { center: true });
+    const msg = S.say || "PICK ONE.", w = textW(msg) + 16; card(W / 2 - w / 2, H - 26, w, 15); text(msg, W / 2, H - 22, { center: true });
     return;
   }
 }
@@ -909,8 +1008,10 @@ function draw() {
     drawWindow(L.wx, L.wy, L.ww, L.wh, "GOMATIC  " + game.N + "X" + game.N);
     drawBoard(); drawPanel(); drawCountBanner();
   } else drawHome();
-  if (S.toastT > 0) { const w = textW(S.toast) + 16, x = (W - w) / 2, y = H - 24; rect(x + 2, y + 2, w, 15, BK); rect(x, y, w, 15, WH); frame(x, y, w, 15); text(S.toast, W / 2, y + 4, { center: true }); }
+  if (S.toastT > 0) { const w = textW(S.toast) + 16, x = (W - w) / 2, y = H - 24; card(x, y, w, 15); text(S.toast, W / 2, y + 4, { center: true }); }
   if (S.dlg) drawDialog(S.dlg);
+  // the original desktop style's rounded screen corners
+  if (ST().round) for (const [cx, cy, sx, sy] of [[0, 0, 1, 1], [W, 0, -1, 1], [0, H, 1, -1], [W, H, -1, -1]]) for (let i = 0; i < 6; i++) { const l = [6, 4, 3, 2, 1, 1][i]; rect(sx > 0 ? cx : cx - l, sy > 0 ? cy + i : cy - 1 - i, l, 1, BK); }
 }
 
 // the next panel button in a direction (by position), or "board" when moving back toward the board

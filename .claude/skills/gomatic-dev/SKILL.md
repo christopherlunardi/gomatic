@@ -112,6 +112,14 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
   aren't just white." So if looks come back, they are whole desktop styles (different windows, patterns, icons, layouts of the
   same era and others), not palette swaps. Not now: "get the next version of the game in the current color".
 
+## Workshop round 3 (2026-12-01, open): desktop styles
+- STYLES in game.js (#style-N / Settings.style): 1 current 1-bit desktop; 2 original desktop (scroll bars + resize box on the
+  window, rounded screen corners, bold lettering, double-bordered dialogs, heavier shadows); 3 workstation (teal desktop, gray
+  beveled windows, blue gradient title bar with three boxes, raised buttons, sunken fields, wooden board, shaded stones);
+  4 text mode (blue screen, double-line frames, [ BRACKETED ] buttons, cyan highlight, yellow labels). Pieces: card(), button(),
+  dialogFrame(), bevel(), tbox(); drawWindow/drawDesktop/drawBoard branch on ST(). All our own drawing; no real system named.
+- Picks: db doc feedback/round-3 {picks:{style}, notes} on the GoMatic Workshop artifact.
+
 ## Updates
 - A new build downloads in the background (service worker) and is switched to at once when no game is under way, otherwise a few
   seconds after that game ends (maybeUpdate). Chris 2026-12-01: updates never showed because it waited for LOAD NEW BUILD.
