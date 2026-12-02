@@ -86,6 +86,17 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
   sideways, TURN ME SIDEWAYS). Manifest orientation landscape (Android locks it; iPhones ignore it, hence the screen).
 - Idea for later (Chris): a phone version where the board fills a lot of space up top. Not now.
 
+## Workshop round 1 (2026-12-01, open): layouts, home screens, live score, controller access
+- Chris: the d-pad can't reach PASS/HINT/RESIGN; the top menu bar is just decoration; wants more room for the board; asked for
+  a few home screens and ideas to maximize play space; wants an upright touch version (board filling the top, options below);
+  asked about a live score (keep it simple).
+- In the game: #look-1 classic (menu bar + window), #look-2 big board (window fills the screen, no menu bar), #look-3 bezel (no
+  window, black strip for GoMatic); #home-1 settings box, #home-2 desktop icons, #home-3 big GoMatic + menu; #meter-1 none,
+  #meter-2 win-chance bar, #meter-3 point lead. Upright screens get the tall arrangement in every look. The d-pad leaves the
+  board past its right edge (bottom edge when upright) into the panel buttons; left (up) goes back; B returns to the board.
+- Workshop page: a claude.ai artifact of screenshots (the game itself isn't an artifact). Record his picks here, then make them
+  the defaults and drop the others.
+
 ## Updates
 - A new build downloads in the background (service worker) and is switched to at once when no game is under way, otherwise a few
   seconds after that game ends (maybeUpdate). Chris 2026-12-01: updates never showed because it waited for LOAD NEW BUILD.

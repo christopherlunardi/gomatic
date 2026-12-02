@@ -283,22 +283,44 @@ const movesOf = (g) => g.log.map((m) => ({ p: m.p, col: m.col }));
 
 // ---------- layout ----------
 let L = null;
-// One arrangement, landscape (Chris 2026-12-01: no vertical version): the world is W x 342 with W 456..640 from the screen's
-// shape, board left, GoMatic's panel right, scaled to fill the screen with square pixels. A screen held upright gets a
-// "turn me sideways" screen instead (S.upright).
+// Layout (workshop 2026-12-01, Chris: more room for the board, the top menu bar is just decoration):
+// LOOK 1 classic: menu bar + a window on the desktop (the first version). LOOK 2 big board: no menu bar, the window fills the
+// screen and the board takes its full height. LOOK 3 bezel: no window, the board on the desktop pattern at full height and
+// GoMatic's panel in a black strip at the right. Wide screens: W x 342, W 456..760 from the screen's shape. Upright screens:
+// the board fills the width at the top and GoMatic's panel sits underneath (Chris: an upright touch version). Pick a look
+// with #look-N (workshop) or Settings.look.
+const LOOK = (() => { const m = /look-(\d)/.exec(location.hash); return m ? +m[1] : 0; })();
+const lookNow = () => clamp(LOOK || Settings.look || 1, 1, 3);
 function layout() {
   const r = cv.parentElement.getBoundingClientRect(); const asp = r.width > 0 && r.height > 0 ? r.width / r.height : 4 / 3;
-  S.upright = asp < 0.9;
-  H = 342; W = S.upright ? 360 : clamp(Math.round(H * asp), 456, 760); if (S.upright) H = clamp(Math.round(W / asp), 460, 820);
+  const tall = asp < 0.9; S.upright = false;
+  if (tall) { W = 360; H = clamp(Math.round(W / asp), 460, 820); } else { H = 342; W = clamp(Math.round(H * asp), 456, 760); }
   if (wc.width !== W || wc.height !== H) { wc.width = W; wc.height = H; ctx.imageSmoothingEnabled = false; }
   const dpr = window.devicePixelRatio || 1, cw = Math.max(1, Math.round(r.width * dpr)), ch = Math.max(1, Math.round(r.height * dpr));
   if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
   const sc = Math.min(cw / W, ch / H); VIEW.s = sc; VIEW.ox = (cw - W * sc) / 2; VIEW.oy = (ch - H * sc) / 2;
   const k = Math.max(1, Math.ceil(sc - 0.01)); if (up.width !== W * k || up.height !== H * k) { up.width = W * k; up.height = H * k; } VIEW.k = k;
-  const N = game ? game.N : 9;
-  const cell = Math.floor(224 / (N - 1)), span = cell * (N - 1), bw = span + 32;
-  const ww = bw + 24 + 152, wh = 20 + bw + 22, wx = Math.round((W - ww) / 2), wy = 20 + Math.round((H - 20 - wh) / 2) + 2;
-  L = { N, cell, span, bw, ww, wh, wx, wy, bx: wx + 10, by: wy + 30, gx: wx + 10 + 16, gy: wy + 30 + 16, px: wx + 10 + bw + 12, pw: 142, py: wy + 26, stone: stoneArt(Math.floor(cell / 2) - 1) };
+  const N = game ? game.N : 9, look = lookNow(), menu = look === 1;
+  const top = menu ? 22 : 4;
+  const fit = (avail) => { const cell = Math.floor((avail - 32) / (N - 1)); return { cell, span: cell * (N - 1), bw: cell * (N - 1) + 32 }; };
+  if (tall) {
+    // upright: the board as wide as the screen at the top, GoMatic's panel under it (in thumb reach)
+    const wx = 4, wy = top, ww = W - 8, wh = H - top - 4, inset = look === 3 ? 0 : 22;
+    const f = fit(ww - (look === 3 ? 8 : 20)), bx = wx + Math.round((ww - f.bw) / 2), panelH = 256;
+    const py = Math.max(wy + inset + f.bw + 12, wy + wh - panelH - 4), by = wy + inset + Math.max(4, Math.round((py - 8 - (wy + inset) - f.bw) / 2));
+    L = { tall, look, menu, N, ...f, ww, wh, wx, wy, bx, by, gx: bx + 16, gy: by + 16, px: bx, pw: f.bw, py, window: look !== 3 };
+  } else if (look === 1) {
+    const f = fit(256);
+    const ww = f.bw + 24 + 152, wh = 20 + f.bw + 22, wx = Math.round((W - ww) / 2), wy = 20 + Math.round((H - 20 - wh) / 2) + 2;
+    L = { tall, look, menu, N, ...f, ww, wh, wx, wy, bx: wx + 10, by: wy + 30, gx: wx + 26, gy: wy + 46, px: wx + 10 + f.bw + 12, pw: 142, py: wy + 26, window: true };
+  } else {
+    // big board / bezel: the board as tall as the screen allows, the panel takes the rest of the width (at least 136)
+    const wx = look === 2 ? 3 : 0, wy = look === 2 ? 3 : 0, ww = W - 2 * wx, wh = H - 2 * wy, inset = look === 2 ? 22 : 6;
+    let f = fit(wh - inset - 8); while (ww - f.bw - 30 < 136 && f.cell > 10) f = fit(f.bw - 8 - (N - 1));
+    const bx = wx + 8, by = wy + inset + Math.round((wh - inset - 6 - f.bw) / 2), px = bx + f.bw + (look === 3 ? 16 : 10), pw = wx + ww - px - 8;
+    L = { tall, look, menu, N, ...f, ww, wh, wx, wy, bx, by, gx: bx + 16, gy: by + 16, px, pw, py: wy + inset, window: look === 2 };
+  }
+  L.stone = stoneArt(Math.floor(L.cell / 2) - 1);
 }
 // held upright: the desktop pattern, GoMatic's face and a phone turning on its side
 function drawUpright() {
@@ -319,12 +341,12 @@ const ptName = (p) => { if (p === PASS) return "PASS"; const [x, y] = game.G.xy(
 
 // ---------- the game ----------
 let game = null;
-const S = { phase: "splash", t: 0, dlg: null, cursor: { x: 4, y: 4 }, hover: -1, touchGhost: -1, padMode: false, mouseMode: !!(navigator.maxTouchPoints || matchMedia("(pointer:coarse)").matches),
+const S = { focus: -1, homeSel: 0, phase: "splash", t: 0, dlg: null, cursor: { x: 4, y: 4 }, hover: -1, touchGhost: -1, padMode: false, mouseMode: !!(navigator.maxTouchPoints || matchMedia("(pointer:coarse)").matches),
   anims: [], say: "", sayT: 0, face: "happy", faceT: 0, hint: null, search: null, searchFor: null, thinkT: 0, toast: "", toastT: 0, boot: 0, updateReady: null };
 const rand = Math.random;
 
 function newGame() {
-  if (game) sendQuit(game, "new game");
+  if (game) sendQuit(game, "new game"); S.focus = -1;
   const N = Settings.size, G = E.make(N), b = new G.Board();
   let human = Settings.color === "white" ? WHITE : Settings.color === "random" ? (rand() < 0.5 ? BLACK : WHITE) : BLACK;
   const st = Settings.mode === "adaptive" ? Profile.get().rating : FIXED[clamp(Settings.level, 0, 9)];
@@ -407,6 +429,7 @@ function finishBrain(g, r) {
   g.calibrated = r.calibrated; g.engine = r.calibrated ? "katago" : "standin";
   const winAi = g.ai === BLACK ? r.winBlack : 1 - r.winBlack, leadAi = g.ai === BLACK ? r.leadBlack : -r.leadBlack;
   g.own = Float32Array.from(r.ownership); g.ownFromNet = true;
+  g.est = { winB: r.winBlack, leadB: r.leadBlack };
   g.lastEval = { winB: Math.round(r.winBlack * 1000) / 1000, leadB: Math.round(r.leadBlack * 10) / 10, visits: r.visits, net: r.net, think: Math.round(S.thinkT * 1000) };
   // resign when truly lost (two moves running), never at the gentlest strengths
   g.lowCount = winAi < 0.03 && g.b.moves > g.N * 2 ? (g.lowCount || 0) + 1 : 0;
@@ -520,11 +543,11 @@ function controlPanel(first) {
 // asked once, the first time: may GoMatic send what happens in your games to the studio
 function shareDialog() {
   return { title: "HELP GOMATIC LEARN", lines: ["MAY GOMATIC SEND HOW YOUR GAMES GO", "(MOVES, TIMES, HINTS, HIS THINKING) TO", "IDLE LOOPING STUDIOS? IT'S ANONYMOUS:", "NO NAME, NO ACCOUNT. SWITCH IT IN THE MENU."],
-    rows: [{ kind: "buttons", btns: [{ label: "SURE", def: true, act: () => { Sound.select(); Tele.set("yes"); openDialog(controlPanel(true)); } }, { label: "NO THANKS", act: () => { Sound.beep(); Tele.set("no"); openDialog(controlPanel(true)); } }] }] };
+    rows: [{ kind: "buttons", btns: [{ label: "SURE", def: true, act: () => { Sound.select(); Tele.set("yes"); homeNow() === 1 ? openDialog(controlPanel(true)) : closeDialog(); } }, { label: "NO THANKS", act: () => { Sound.beep(); Tele.set("no"); homeNow() === 1 ? openDialog(controlPanel(true)) : closeDialog(); } }] }] };
 }
 function menuDialog() {
   const g = game, live = g && !g.over && !g.scoring;
-  const btns = [["RESUME", () => closeDialog()], ["NEW GAME", () => openDialog(controlPanel(false))]];
+  const btns = [["RESUME", () => closeDialog()], ["NEW GAME", () => openDialog(controlPanel(false))], ["HOME", () => goHome()]];
   if (live) btns.push(["PASS", () => { closeDialog(); if (g.b.turn === g.human) doMove(PASS); else toast("WAIT FOR YOUR TURN"); }], ["RESIGN", () => openDialog(confirmDialog("RESIGN THIS GAME?", "RESIGN", () => endGame({ resign: g.human })))]);
   btns.push([() => "SOUND: " + (Sound.muted() ? "OFF" : "ON"), () => { Sound.toggle(); }]);
   btns.push([() => "SEND PLAY DATA: " + (Tele.on() ? "ON" : "OFF"), () => { Tele.set(Tele.on() ? "no" : "yes"); toast(Tele.on() ? "THANKS! PLAY DATA ON" : "PLAY DATA OFF"); }]);
@@ -540,7 +563,7 @@ function confirmDialog(q, yes, act) {
 }
 function resultDialog(won, line, learn) {
   return { title: won ? "YOU WIN!" : "GOMATIC WINS", big: true, lines: [line].concat(learn ? [learn] : []),
-    rows: [{ kind: "buttons", btns: [{ label: "PLAY AGAIN", def: true, act: () => { Sound.select(); newGame(); } }, { label: "SETTINGS", act: () => { Sound.beep(); openDialog(controlPanel(true)); } }, { label: "LOOK", act: () => { Sound.beep(); closeDialog(); } }] }],
+    rows: [{ kind: "buttons", btns: [{ label: "PLAY AGAIN", def: true, act: () => { Sound.select(); newGame(); } }, { label: "SETTINGS", act: () => { Sound.beep(); openDialog(controlPanel(true)); } }, { label: "HOME", act: () => { Sound.beep(); goHome(); } }] }],
     onBack: () => closeDialog() };
 }
 // geometry of the open dialog (also used for clicks)
@@ -690,7 +713,7 @@ function drawBoard() {
   // hint: a blinking ring
   if (S.hint) { const [x, y] = ptXY(S.hint.p); if ((S.hint.t * 3 | 0) % 2 === 0) { ctx.drawImage(g.human === BLACK ? stone.gb : stone.gw, x - stone.r, y - stone.r); } frame(x - stone.r - 2, y - stone.r - 2, 2 * stone.r + 5, 2 * stone.r + 5, BK, 1); }
   // where you'd play: the cursor (pad/keys) or the mouse/touch ghost
-  if (!g.over && !S.dlg) {
+  if (!g.over && !S.dlg && S.focus < 0) {
     const show = g.scoring ? -1 : (S.mouseMode ? (S.touchGhost >= 0 ? S.touchGhost : S.hover) : g.G.pt(S.cursor.x, S.cursor.y));
     if (show >= 0 && !g.b.c[show] && g.b.turn === g.human && !g.scoring) { const [x, y] = ptXY(show); ctx.drawImage(g.human === BLACK ? stone.gb : stone.gw, x - stone.r, y - stone.r); }
     if (!S.mouseMode) { const p = g.G.pt(S.cursor.x, S.cursor.y), [x, y] = ptXY(p), r = stone.r + 2, k = 5;
@@ -723,15 +746,38 @@ function drawPanel() {
   mini(x + 9, y + 20, g.ai); text("GOMATIC", x + 16, y + 17); text(String(g.b.caps[g.ai]), x + w - 8, y + 17, { right: true });
   text("MOVE " + g.b.moves + "   KOMI " + g.komi, x + 5, y + 27);
   y += 40;
+  // who's ahead (workshop 2026-12-01, Chris asked about a live score): METER 1 none, 2 a win-chance bar, 3 the point lead.
+  // GoMatic's own estimate after each of his moves.
+  const meter = METER || Settings.meter || 2;
+  if (meter > 1 && g.est && !g.over) {
+    rect(x, y, w, 28, WH); frame(x, y, w, 28);
+    const youW = g.human === BLACK ? g.est.winB : 1 - g.est.winB, lead = (g.human === BLACK ? 1 : -1) * g.est.leadB;
+    if (meter === 2) {
+      text("YOU " + Math.round(youW * 100) + "%", x + 5, y + 4); text(Math.round((1 - youW) * 100) + "% GOMATIC", x + w - 5, y + 4, { right: true });
+      const bx = x + 5, bw2 = w - 10; frame(bx, y + 15, bw2, 9); rect(bx + 1, y + 16, Math.round((bw2 - 2) * youW), 7, BK); rect(bx + 1 + Math.round((bw2 - 2) * youW), y + 16, bw2 - 2 - Math.round((bw2 - 2) * youW), 7, P25);
+      rect(bx + Math.round(bw2 / 2), y + 13, 1, 13, BK);
+    } else {
+      const v = Math.round(Math.abs(lead) * 2) / 2, line = v < 0.5 ? "DEAD EVEN" : (lead > 0 ? "YOU LEAD BY " : "GOMATIC LEADS BY ") + v;
+      text(line, x + w / 2, y + 4, { center: true, bold: true });
+      const bx = x + 5, bw2 = w - 10, mid = bx + Math.round(bw2 / 2), d = Math.round(clamp(lead / 30, -1, 1) * (bw2 / 2 - 1));
+      frame(bx, y + 15, bw2, 9); rect(Math.min(mid, mid + d), y + 16, Math.abs(d), 7, BK); rect(mid, y + 13, 1, 13, BK);
+    }
+    y += 32;
+  }
   // buttons
   const bw = (w - 6) / 2; S.panelBtns = [];
-  const btn = (bx, by, bw, label, act, on = true) => { rbox(bx, by, bw, 17, WH, BK, 3); if (!on) { rect(bx + 2, by + 2, bw - 4, 13, P25); const tw = textW(label) + 4; rect(bx + (bw - tw) / 2, by + 4, tw, 9, WH); } text(label, bx + bw / 2, by + 5, { center: true }); S.panelBtns.push({ r: [bx, by, bw, 17], act, on }); };
+  const btn = (bx, by, bw, label, act, on = true) => {
+    const i = S.panelBtns.length, foc = S.focus === i && !S.mouseMode;
+    rbox(bx, by, bw, 17, foc ? BK : WH, BK, 3);
+    if (!on && !foc) { rect(bx + 2, by + 2, bw - 4, 13, P25); const tw = textW(label) + 4; rect(bx + (bw - tw) / 2, by + 4, tw, 9, WH); }
+    text(label, bx + bw / 2, by + 5, { center: true, col: foc ? WH : BK }); S.panelBtns.push({ r: [bx, by, bw, 17], act, on }); };
   if (g.scoring) { btn(x, y, w, "DONE COUNTING", () => endGame({})); btn(x, y + 21, w, "KEEP PLAYING", () => { g.scoring = false; g.dead.clear(); g.b.passes = 0; say("OK, PLAY ON."); }); }
   else if (g.over) { btn(x, y, bw, "AGAIN", () => newGame()); btn(x + bw + 6, y, bw, "SETTINGS", () => openDialog(controlPanel(true))); }
   else { const my = g.b.turn === g.human; btn(x, y, bw, "PASS", () => doMove(PASS), my); btn(x + bw + 6, y, bw, "HINT", askHint, my); btn(x, y + 21, bw, "RESIGN", () => openDialog(confirmDialog("RESIGN THIS GAME?", "RESIGN", () => endGame({ resign: g.human })))); btn(x + bw + 6, y + 21, bw, "MENU", () => openDialog(menuDialog())); }
   y += 42;
-  if ((S.padMode || !S.mouseMode) && !matchMedia("(pointer:coarse)").matches || S.padMode) { text(g.scoring ? "A MARK  X DONE" : "X PASS  Y HINT", x + w / 2, y + 2, { center: true }); }
-  text(brainLine(), x + w / 2, y + 14, { center: true });
+  const ink = L.look === 3 ? WH : BK;
+  if ((S.padMode || !S.mouseMode) && !matchMedia("(pointer:coarse)").matches || S.padMode) { text(g.scoring ? "A MARK  X DONE" : S.focus >= 0 ? "LEFT: BACK TO BOARD" : "RIGHT EDGE: BUTTONS", x + w / 2, y + 2, { center: true, col: ink }); }
+  text(brainLine(), x + w / 2, y + 14, { center: true, col: ink });
 }
 
 // what GoMatic is thinking with, for the panel
@@ -789,40 +835,108 @@ function startBoot() { if (S.phase !== "splash") return; Sound.ensure(); S.phase
 function endBoot() {
   S.phase = "desk"; layoutForDesk();
   const st = store.get("settings", null);
-  game = null; openDialog(Tele.asked() ? controlPanel(true) : shareDialog());
+  game = null; if (!Tele.asked()) openDialog(shareDialog()); else if (homeNow() === 1) openDialog(controlPanel(true));
   say(Profile.get().games ? "WELCOME BACK!" : "HELLO! I'M GOMATIC.");
 }
 function layoutForDesk() { layout(); }
 
+// ---------- home screens (workshop 2026-12-01) ----------
+// HOME 1: the settings box on the desktop (the first version). HOME 2: desktop icons (PLAY, SETTINGS, RECORD) to open with A or
+// a tap. HOME 3: GoMatic big in the middle with a short menu beside him. Pick with #home-N or Settings.home.
+const METER = (() => { const m = /meter-(\d)/.exec(location.hash); return m ? +m[1] : 0; })();
+const HOME = (() => { const m = /home-(\d)/.exec(location.hash); return m ? +m[1] : 0; })();
+const homeNow = () => clamp(HOME || Settings.home || 1, 1, 3);
+const HOME_ITEMS = [["PLAY", () => { Sound.select(); newGame(); }], ["SETTINGS", () => { Sound.beep(); openDialog(controlPanel(false)); }], ["RECORD", () => { Sound.beep(); openDialog(recordDialog()); }]];
+function recordDialog() {
+  const pr = Profile.get(), n = Games.list().length;
+  return { title: "YOUR RECORD", lines: [pr.games ? "WINS " + pr.wins + "   LOSSES " + pr.losses : "NO RATED GAMES YET", "GOMATIC PLAYS YOU LIKE A " + rankOf(pr.rating), n + " GAME" + (n === 1 ? "" : "S") + " SAVED ON THIS DEVICE"],
+    rows: [{ kind: "buttons", btns: [{ label: "OK", def: true, act: () => { Sound.beep(); closeDialog(); } }] }], onBack: () => closeDialog() };
+}
+function drawHome() {
+  const h = homeNow(); S.homeHit = [];
+  if (h === 1) { const ix = W - 56, iy = L.menu ? 30 : 10; drawFace(ix, iy, "happy", S.t); const tw = textW("GOMATIC") + 4; rect(ix + 22 - tw / 2, iy + 49, tw, 9, WH); text("GOMATIC", ix + 22, iy + 50, { center: true }); return; }
+  const sel = S.homeSel, top = L.menu ? 20 : 0;
+  if (h === 2) {
+    // three big desktop icons in a row (a column when upright), the selected one inverted under its label
+    const tall = L.tall, n = 3, iw = 64, gap = tall ? 26 : 40, tot = tall ? n * 70 + (n - 1) * gap : n * iw + (n - 1) * gap;
+    const x0 = tall ? (W - iw) / 2 : (W - tot) / 2, y0 = tall ? top + (H - top - tot) / 2 : top + (H - top) / 2 - 44;
+    HOME_ITEMS.forEach(([label], i) => {
+      const x = Math.round(tall ? x0 : x0 + i * (iw + gap)), y = Math.round(tall ? y0 + i * (70 + gap) : y0);
+      rect(x + 2, y + 2, iw, 52, BK); rect(x, y, iw, 52, WH); frame(x, y, iw, 52);
+      if (i === 0) drawFace(x + 10, y + 3, "happy", S.t);
+      else if (i === 1) { for (let k = 0; k < 3; k++) { rect(x + 14, y + 14 + k * 10, 36, 2, BK); rect(x + 18 + ((S.t * 0 + k * 11) % 26), y + 11 + k * 10, 5, 8, BK); } }
+      else { disc(x + 24, y + 26, 10, BK); disc(x + 40, y + 26, 10, BK); disc(x + 40, y + 26, 9, WH); rect(x + 30, y + 24, 4, 1, WH); }
+      const on = sel === i, tw = textW(label, { bold: true }) + 8;
+      rect(x + iw / 2 - tw / 2, y + 58, tw, 11, on ? BK : WH); text(label, x + iw / 2, y + 60, { center: true, bold: true, col: on ? WH : BK });
+      S.homeHit.push([x - 6, y - 4, iw + 12, 76, i]);
+    });
+    const msg = S.say || "PICK ONE.", w = textW(msg) + 16; rect(W / 2 - w / 2, H - 26, w, 15, WH); frame(W / 2 - w / 2, H - 26, w, 15); text(msg, W / 2, H - 22, { center: true });
+    return;
+  }
+  // HOME 3: GoMatic, three times his size, with a menu beside (under him when upright)
+  const tall = L.tall, fw = 44 * 3, fx = tall ? (W - fw) / 2 : W / 2 - fw - 30, fy = tall ? top + 30 : top + (H - top) / 2 - 80;
+  ctx.save(); ctx.translate(Math.round(fx), Math.round(fy)); ctx.scale(3, 3); drawFace(0, 0, S.dlg ? "think" : "happy", S.t); ctx.restore();
+  const bx = tall ? (W - 150) / 2 : W / 2 + 14, by = tall ? fy + 160 : fy + 6, bw = 150;
+  rect(bx + 3, by + 3, bw, 22 + 3 * 24 + 26, BK); rect(bx, by, bw, 22 + 3 * 24 + 26, WH); frame(bx, by, bw, 22 + 3 * 24 + 26);
+  text(S.say || "READY WHEN YOU ARE.", bx + 8, by + 8);
+  HOME_ITEMS.forEach(([label], i) => { const y = by + 24 + i * 24, on = sel === i; rbox(bx + 8, y, bw - 16, 19, on ? BK : WH, BK, 3); text(label, bx + bw / 2, y + 6, { center: true, bold: true, col: on ? WH : BK }); S.homeHit.push([bx + 8, y, bw - 16, 19, i]); });
+  text("LIKE A " + rankOf(Profile.get().rating), bx + bw / 2, by + 24 + 3 * 24 + 4, { center: true });
+}
+function homeInput(k) {
+  const h = homeNow(); if (h === 1) { openDialog(controlPanel(true)); return; }
+  const prev = h === 2 && !L.tall ? "left" : "up", next = h === 2 && !L.tall ? "right" : "down";
+  if (k === prev) { S.homeSel = (S.homeSel + 2) % 3; Sound.beep(); } else if (k === next) { S.homeSel = (S.homeSel + 1) % 3; Sound.beep(); }
+  else if (k === "a" || k === "start") HOME_ITEMS[S.homeSel][1]();
+}
+function goHome() { if (game) sendQuit(game, "home"); game = null; S.focus = -1; closeDialog(); layout(); if (homeNow() === 1) openDialog(controlPanel(true)); say(""); }
+
 // ---------- draw ----------
 function draw() {
-  if (S.upright && S.phase !== "splash") return drawUpright();
   if (S.phase === "splash") return drawSplash(S.t);
   if (S.phase === "boot") return drawBoot(S.boot);
-  drawDesktop(); drawMenuBar();
+  drawDesktop(); if (L.menu) drawMenuBar();
   if (game) {
-    drawWindow(L.wx, L.wy, L.ww, L.wh, "GOMATIC  " + game.N + "X" + game.N);
+    if (L.window) drawWindow(L.wx, L.wy, L.ww, L.wh, "GOMATIC  " + game.N + "X" + game.N);
+    else if (!L.tall) { rect(L.px - 8, 0, W - L.px + 8, H, BK); }
+    else { rect(0, L.py - 6, W, H - L.py + 6, BK); }
     drawBoard(); drawPanel();
-  } else {
-    // the empty desktop behind the settings: GoMatic's disk icon at the right
-    const ix = W - 56, iy = 30; drawFace(ix, iy, "happy", S.t); const tw = textW("GOMATIC") + 4; rect(ix + 22 - tw / 2, iy + 49, tw, 9, WH); text("GOMATIC", ix + 22, iy + 50, { center: true });
-  }
+  } else drawHome();
   if (S.toastT > 0) { const w = textW(S.toast) + 16, x = (W - w) / 2, y = H - 24; rect(x + 2, y + 2, w, 15, BK); rect(x, y, w, 15, WH); frame(x, y, w, 15); text(S.toast, W / 2, y + 4, { center: true }); }
   if (S.dlg) drawDialog(S.dlg);
 }
 
+// the next panel button in a direction (by position), or "board" when moving back toward the board
+function navBtn(i, mv) {
+  const bs = S.panelBtns, c = bs[i].r, cx = c[0] + c[2] / 2, cy = c[1] + c[3] / 2; let best = -1, bd = 1e9;
+  bs.forEach((b, j) => { if (j === i) return; const x = b.r[0] + b.r[2] / 2, y = b.r[1] + b.r[3] / 2, dx = x - cx, dy = y - cy;
+    const along = dx * mv[0] + dy * mv[1], side = Math.abs(dx * mv[1]) + Math.abs(dy * mv[0]); if (along <= 2) return; const d = along + side * 2; if (d < bd) { bd = d; best = j; } });
+  if (best >= 0) return best;
+  if (L.tall ? mv[1] < 0 : mv[0] < 0) return "board";
+  return i;
+}
 // ---------- input ----------
 function press(k) {
   Sound.ensure();
   if (S.phase === "splash") { startBoot(); return; }
   if (S.phase === "boot") { if (S.boot > 0.4) { S.boot = BOOT_END; } return; }
   if (S.dlg) { dialogInput(k); return; }
-  if (!game) { openDialog(controlPanel(true)); return; }
+  if (!game) { homeInput(k); return; }
   const g = game; S.mouseMode = false;
   if (k === "start") { Sound.beep(); openDialog(menuDialog()); return; }
   if (g.over) { if (k === "a" || k === "b") openDialog(resultDialog(g.result.won, g.result.line, "")); return; }
   const mv = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[k];
-  if (mv) { S.cursor.x = clamp(S.cursor.x + mv[0], 0, g.N - 1); S.cursor.y = clamp(S.cursor.y + mv[1], 0, g.N - 1); return; }
+  // the d-pad leaves the board past its right edge (its bottom edge when upright) into GoMatic's buttons, and comes back the same way
+  if (S.focus >= 0) {
+    const bs = S.panelBtns || []; if (!bs.length) { S.focus = -1; return; }
+    if (mv) { const j = navBtn(S.focus, mv); if (j === "board") { S.focus = -1; Sound.beep(); } else if (j !== S.focus) { S.focus = j; Sound.beep(); } return; }
+    if (k === "a") { const bb = bs[S.focus]; if (bb && bb.on) { Sound.beep(); bb.act(); } else Sound.bonk(); return; }
+    if (k === "b") { S.focus = -1; Sound.beep(); return; }
+  }
+  if (mv) {
+    const out = L.tall ? (mv[1] > 0 && S.cursor.y === g.N - 1) : (mv[0] > 0 && S.cursor.x === g.N - 1);
+    if (out && (S.panelBtns || []).length) { S.focus = 0; Sound.beep(); return; }
+    S.cursor.x = clamp(S.cursor.x + mv[0], 0, g.N - 1); S.cursor.y = clamp(S.cursor.y + mv[1], 0, g.N - 1); return;
+  }
   const p = g.G.pt(S.cursor.x, S.cursor.y);
   if (g.scoring) { if (k === "a") toggleDead(p); if (k === "x") endGame({}); return; }
   if (g.b.turn !== g.human) { if (k === "a") toast("GOMATIC IS THINKING"); return; }
@@ -859,8 +973,8 @@ cv.addEventListener("pointerdown", (e) => {
   if (S.phase === "boot") { press("a"); return; }
   S.mouseMode = true; const [x, y] = worldXY(e);
   if (S.dlg) { dialogClick(x, y); return; }
-  if (y < 20) { for (const [a, b, s] of S.menuHit || []) if (x >= a && x <= b) { Sound.beep(); if (s === "SOUND") { Sound.toggle(); toast("SOUND " + (Sound.muted() ? "OFF" : "ON")); } else if (s === "FILE") openDialog(controlPanel(!game)); else openDialog(game ? menuDialog() : controlPanel(true)); } return; }
-  if (!game) { openDialog(controlPanel(true)); return; }
+  if (L.menu && y < 20) { for (const [a, b, s] of S.menuHit || []) if (x >= a && x <= b) { Sound.beep(); if (s === "SOUND") { Sound.toggle(); toast("SOUND " + (Sound.muted() ? "OFF" : "ON")); } else if (s === "FILE") openDialog(controlPanel(!game)); else openDialog(game ? menuDialog() : controlPanel(true)); } return; }
+  if (!game) { if (homeNow() === 1) { openDialog(controlPanel(true)); return; } for (const [hx, hy, hw, hh, i] of S.homeHit || []) if (x >= hx && x <= hx + hw && y >= hy && y <= hy + hh) { S.homeSel = i; HOME_ITEMS[i][1](); return; } return; }
   for (const b of S.panelBtns || []) { const [bx, by, bw, bh] = b.r; if (x >= bx && x <= bx + bw && y >= by && y <= by + bh) { if (b.on) { Sound.beep(); b.act(); } else Sound.bonk(); return; } }
   const p = boardPoint(x, y), g = game; if (p < 0 || g.over) return;
   if (g.scoring) { toggleDead(p); return; }
@@ -933,7 +1047,7 @@ function boot() {
   const h = location.hash;
   if (h.includes("play")) { S.phase = "desk"; newGame(); }
   else if (h.includes("boot")) { S.phase = "boot"; }
-  else if (h.includes("desk")) { S.phase = "desk"; openDialog(controlPanel(true)); }
+  else if (h.includes("desk")) { S.phase = "desk"; if (homeNow() === 1) openDialog(controlPanel(true)); }
   requestAnimationFrame(loop);
 }
 window.GM_TEST = { S, get game() { return game; }, doMove, endGame, startScoring, newGame };
