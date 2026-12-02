@@ -94,7 +94,9 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
   window, black strip for GoMatic); #home-1 settings box, #home-2 desktop icons, #home-3 big GoMatic + menu; #meter-1 none,
   #meter-2 win-chance bar, #meter-3 point lead. Upright screens get the tall arrangement in every look. The d-pad leaves the
   board past its right edge (bottom edge when upright) into the panel buttons; left (up) goes back; B returns to the board.
-- Workshop page: a claude.ai artifact of screenshots (the game itself isn't an artifact). Record his picks here, then make them
+- Workshop page: GoMatic Workshop artifact, slug 1532cb72-7160-4a28-9b43-63781eaa5df6 (built from /home/claude/workshop or a
+  fresh copy: index.html + img/). Chris taps one option per question and presses Send: db doc feedback/round-1
+  {picks:{layout,home,meter}, notes, submitted, at} (db rule: feedback read view, write owner). Read it with db_get. Record his picks here, then make them
   the defaults and drop the others.
 
 ## The count, shown (Chris 2026-12-01: "show the counting of the score in a cool way... important for people to understand")
