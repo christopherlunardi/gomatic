@@ -577,31 +577,37 @@ function startCount(how) {
   // territory counting (Chris 2026-12-01: "the stones you collected, the spaces you surrounded, and then your bonus"):
   // 1 dead stones come off and join the captor's pile, 2 black's captured stones count up, 3 black's surrounded spaces tick in,
   // 4 the same for white, 5 white's komi bonus. Each step is a list of events played one per tick.
+  // Chris 2026-12-01: slower, and a clear break between black's count and white's. Each event has its own time: ticks are a
+  // steady beat (slower when there are few), and each side's count is introduced, then held on its total before the next.
   const g = game, t = g.b.territory(g.dead), own = t.own, dead = [...g.dead], ev = [];
-  for (const p of dead) ev.push({ k: "dead", p, to: g.b.c[p] === BLACK ? WHITE : BLACK });
+  const nTicks = dead.length + g.b.caps[BLACK] + g.b.caps[WHITE] + t.bT + t.wT, beat = clamp(9 / Math.max(1, nTicks), 0.07, 0.16);
+  let at = 0.6; const add = (e, wait = beat) => { e.at = at; ev.push(e); at += wait; };
+  if (dead.length) { add({ k: "say", text: "DEAD STONES COME OFF" }, 0.7); for (const p of dead) add({ k: "dead", p, to: g.b.c[p] === BLACK ? WHITE : BLACK }); at += 0.8; }
   for (const side of [BLACK, WHITE]) {
-    for (let i = 0; i < g.b.caps[side]; i++) ev.push({ k: "cap", side });
-    for (const p of g.G.PTS) if ((g.b.c[p] === 0 || g.dead.has(p)) && (side === BLACK ? own[p] > 0 : own[p] < 0)) ev.push({ k: "space", side, p });
+    const nm = side === BLACK ? "BLACK" : "WHITE";
+    add({ k: "turn", side, text: nm + "'S CAPTURED STONES" }, 0.8);
+    for (let i = 0; i < g.b.caps[side]; i++) add({ k: "cap", side });
+    at += 0.5; add({ k: "say", side, text: nm + "'S SURROUNDED SPACES" }, 0.7);
+    for (const p of g.G.PTS) if ((g.b.c[p] === 0 || g.dead.has(p)) && (side === BLACK ? own[p] > 0 : own[p] < 0)) add({ k: "space", side, p });
+    at += 0.3; add({ k: "total", side, text: nm + " HAS " + (side === BLACK ? t.black : t.white) }, 1.6);
   }
-  const step = Math.min(0.06, 5 / Math.max(1, ev.length));
-  S.cnt = { g, how, ev, i: 0, t: 0, step, own, shown: new Set(), gone: new Set(), pile: { 1: 0, 2: 0 }, spaces: { 1: 0, 2: 0 }, phase: "", komi: false, done: false, endT: 0 };
+  add({ k: "komi", text: "WHITE GETS " + g.komi + " KOMI FOR MOVING SECOND" }, 2.2);
+  S.cnt = { g, how, ev, i: 0, t: 0, end: at, own, side: 0, shown: new Set(), gone: new Set(), pile: { 1: 0, 2: 0 }, spaces: { 1: 0, 2: 0 }, phase: "", komi: false, done: false, endT: 0 };
   S.face = "think"; say("LET'S COUNT IT UP.", 30);
 }
 function countStep(dt) {
   const c = S.cnt; if (!c || c.done) return; c.t += dt;
-  if (c.t < 0.5) return;
-  const want = Math.min(c.ev.length, Math.floor((c.t - 0.5) / c.step) + 1);
-  while (c.i < want) {
+  while (c.i < c.ev.length && c.ev[c.i].at <= c.t) {
     const e = c.ev[c.i++];
-    if (e.k === "dead") { c.gone.add(e.p); c.pile[e.to]++; c.phase = "DEAD STONES BECOME CAPTURES"; S.anims.push({ k: "poof", p: e.p, col: c.g.b.c[e.p], t: 0 }); Sound.tickDead(); }
-    else if (e.k === "cap") { c.pile[e.side]++; c.phase = (e.side === BLACK ? "BLACK'S" : "WHITE'S") + " CAPTURED STONES"; Sound.tickDead(); }
-    else { c.shown.add(e.p); c.spaces[e.side]++; c.phase = (e.side === BLACK ? "BLACK'S" : "WHITE'S") + " SURROUNDED SPACES"; Sound.tick(c.spaces[e.side], e.side - 1); }
+    if (e.k === "dead") { c.gone.add(e.p); c.pile[e.to]++; S.anims.push({ k: "poof", p: e.p, col: c.g.b.c[e.p], t: 0 }); Sound.tickDead(); }
+    else if (e.k === "cap") { c.pile[e.side]++; Sound.tickDead(); }
+    else if (e.k === "space") { c.shown.add(e.p); c.spaces[e.side]++; Sound.tick(c.spaces[e.side], e.side - 1); }
+    else if (e.k === "turn") { c.side = e.side; c.phase = e.text; Sound.beep(); }
+    else if (e.k === "say") { c.phase = e.text; if (e.side) c.side = e.side; }
+    else if (e.k === "total") { c.phase = e.text; c.held = e.side; Sound.select(); }
+    else if (e.k === "komi") { c.komi = true; c.side = WHITE; c.phase = e.text; Sound.select(); }
   }
-  if (c.i >= c.ev.length) {
-    if (!c.endT) c.endT = c.t;
-    if (!c.komi && c.t - c.endT > 0.5) { c.komi = true; c.phase = "WHITE GETS " + c.g.komi + " KOMI FOR MOVING SECOND"; Sound.select(); }
-    if (c.t - c.endT > 2.2) { c.done = true; S.cnt = null; endGame(Object.assign({}, c.how, { counted: true })); }
-  }
+  if (c.t >= c.end) { c.done = true; S.cnt = null; endGame(Object.assign({}, c.how, { counted: true })); }
 }
 function skipCount() { const c = S.cnt; if (!c) return; c.done = true; S.cnt = null; endGame(Object.assign({}, c.how, { counted: true })); }
 function drawCountBanner() {
@@ -610,8 +616,10 @@ function drawCountBanner() {
   card(x, y, w, h);
   [BLACK, WHITE].forEach((side, k) => {
     const cx = x + 8 + k * (w / 2), cw = w / 2 - 14, tot = c.pile[side] + c.spaces[side] + (side === WHITE && c.komi ? g.komi : 0);
-    disc(cx + 6, cy(y) , 5, BK); if (side === WHITE) disc(cx + 6, cy(y), 4, WH);
-    text(String(tot), cx + 16, y + 7, { scale: 2, bold: true });
+    if (c.side === side) { rect(cx - 4, y + 4, w / 2 - 6, 20, BK); }
+    const ink = c.side === side ? WH : BK;
+    disc(cx + 6, cy(y), 5, ink); if (side === WHITE) disc(cx + 6, cy(y), 4, ink === WH ? BK : WH);
+    text(String(tot), cx + 16, y + 7, { scale: 2, bold: true, col: ink });
     text("SPACES " + c.spaces[side], cx, y + 26); text("CAPTURES " + c.pile[side], cx, y + 36);
     // the captured stones themselves, in a growing row
     const n = c.pile[side], fit = Math.floor((cw - 14) / 7);

@@ -106,6 +106,9 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
   no komi wave) so its play, win chance and counting match. SGF RU[Japanese]. (Before this: area scoring, komi 7.5.)
 - The count animation: dead stones come off into the captor's pile, then for black then white the captured stones count up as a
   row of little stones and the surrounded spaces tick in, then white's komi. Banner: total, SPACES n, CAPTURES n, the pile, phase.
+- Pace (Chris: "a little too fast and not separated"): each event has its own time; ticks are a steady beat (0.07-0.16 s,
+  ~9 s for a whole board), and each side is introduced ("BLACK'S CAPTURED STONES"), counted, then held on "BLACK HAS n" before
+  white starts. The side being counted is lit in the banner.
 - LOOK (Desktop/Workstation) lives in the pause menu, not in game setup (Chris: themes in game setup "is kind of odd").
 
 ## The count, shown (Chris 2026-12-01: "show the counting of the score in a cool way... important for people to understand")
