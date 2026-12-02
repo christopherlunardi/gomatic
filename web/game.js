@@ -596,7 +596,8 @@ function startCount(how) {
   S.face = "think"; say("LET'S COUNT IT UP.", 30);
 }
 function countStep(dt) {
-  const c = S.cnt; if (!c || c.done) return; c.t += dt;
+  // holding A (or Space/Enter, or a finger on the screen) runs the count four times as fast (Chris: speed it up, don't skip)
+  const c = S.cnt; if (!c || c.done) return; c.t += dt * (S.fastKey || S.fastPad || S.fastTouch ? 4 : 1);
   while (c.i < c.ev.length && c.ev[c.i].at <= c.t) {
     const e = c.ev[c.i++];
     if (e.k === "dead") { c.gone.add(e.p); c.pile[e.to]++; S.anims.push({ k: "poof", p: e.p, col: c.g.b.c[e.p], t: 0 }); Sound.tickDead(); }
@@ -922,7 +923,9 @@ function drawPanel() {
   const btn = (bx, by, bw, label, act, on = true) => {
     const i = S.panelBtns.length, foc = S.focus === i && !S.mouseMode;
     button(bx, by, bw, 17, label, { sel: foc, off: !on }); S.panelBtns.push({ r: [bx, by, bw, 17], act, on }); };
-  if (S.cnt) { text("COUNTING... TAP TO SKIP", x + w / 2, y + 5, { center: true, col: ST().tmode ? TGRAY : BK }); }
+  if (S.cnt) { const coarse = matchMedia("(pointer:coarse)").matches && !S.padMode;
+    text(coarse ? "HOLD THE SCREEN: FASTER" : "HOLD A: FASTER  START: SKIP", x + w / 2, y + 3, { center: true, col: ST().tmode ? TGRAY : BK });
+    btn(x, y + 14, w, "SKIP", () => { Sound.beep(); skipCount(); }); }
   else if (g.scoring) { btn(x, y, w, "DONE COUNTING", () => endGame({})); btn(x, y + 21, w, "KEEP PLAYING", () => { g.scoring = false; g.dead.clear(); g.b.passes = 0; say("OK, PLAY ON."); }); }
   else if (g.over) { btn(x, y, bw, "AGAIN", () => newGame()); btn(x + bw + 6, y, bw, "SETTINGS", () => openDialog(controlPanel(true))); }
   else { const my = g.b.turn === g.human; btn(x, y, bw, "PASS", () => doMove(PASS), my); btn(x + bw + 6, y, bw, "HINT", askHint, my); btn(x, y + 21, bw, "RESIGN", () => openDialog(confirmDialog("RESIGN THIS GAME?", "RESIGN", () => endGame({ resign: g.human })))); btn(x + bw + 6, y + 21, bw, "MENU", () => openDialog(menuDialog())); }
@@ -1058,7 +1061,7 @@ function press(k) {
   if (S.phase === "splash") { startBoot(); return; }
   if (S.phase === "boot") { if (S.boot > 0.4) { S.boot = BOOT_END; } return; }
   if (S.dlg) { dialogInput(k); return; }
-  if (S.cnt) { skipCount(); return; }
+  if (S.cnt) { if (k === "start") skipCount(); return; }
   if (!game) { homeInput(k); return; }
   const g = game; S.mouseMode = false;
   if (k === "start") { Sound.beep(); openDialog(menuDialog()); return; }
@@ -1085,7 +1088,9 @@ function press(k) {
 }
 const KEYS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", w: "up", s: "down", a: "left", d: "right",
   " ": "a", Enter: "a", z: "a", x: "b", Backspace: "b", c: "y", h: "y", v: "x", p: "x", Escape: "start", m: "mute" };
+addEventListener("keyup", (e) => { const k = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (k === "a") S.fastKey = false; });
 addEventListener("keydown", (e) => {
+  if (KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key] === "a") S.fastKey = true;
   const k = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (!k) { if (S.phase === "splash") startBoot(); return; }
   e.preventDefault(); if (e.repeat && !["up", "down", "left", "right"].includes(k)) return;
   if (k === "mute") { Sound.ensure(); Sound.toggle(); toast("SOUND " + (Sound.muted() ? "OFF" : "ON")); return; }
@@ -1106,13 +1111,14 @@ function boardPoint(x, y) {
   return game.G.pt(i, j);
 }
 cv.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") { S.mouseMode = true; const [x, y] = worldXY(e); S.hover = boardPoint(x, y); } });
+["pointerup", "pointercancel", "pointerleave"].forEach((ev) => cv.addEventListener(ev, () => { S.fastTouch = false; }));
 cv.addEventListener("pointerdown", (e) => {
   e.preventDefault(); Sound.ensure();
   if (S.phase === "splash") { startBoot(); return; }
   if (S.phase === "boot") { press("a"); return; }
   S.mouseMode = true; const [x, y] = worldXY(e);
   if (S.dlg) { dialogClick(x, y); return; }
-  if (S.cnt) { skipCount(); return; }
+  if (S.cnt) { for (const b of S.panelBtns || []) { const [bx, by, bw, bh] = b.r; if (x >= bx && x <= bx + bw && y >= by && y <= by + bh) { b.act(); return; } } S.fastTouch = true; return; }
   if (!game) { for (const [hx, hy, hw, hh, i] of S.homeHit || []) if (x >= hx && x <= hx + hw && y >= hy && y <= hy + hh) { S.homeSel = i; HOME_ITEMS[i][1](); return; } return; }
   for (const b of S.panelBtns || []) { const [bx, by, bw, bh] = b.r; if (x >= bx && x <= bx + bw && y >= by && y <= by + bh) { if (b.on) { Sound.beep(); b.act(); } else Sound.bonk(); return; } }
   const p = boardPoint(x, y), g = game; if (p < 0 || g.over) return;
@@ -1145,6 +1151,7 @@ function pollPad(dt) {
   const gp = Array.from((navigator.getGamepads && navigator.getGamepads()) || []).find(Boolean); if (!gp) return;
   if (!S.padMode) { S.padMode = true; document.body.classList.add("padmode"); setTimeout(() => { layout(); }, 50); }
   const bt = (i) => !!(gp.buttons[i] && gp.buttons[i].pressed), ax = gp.axes || [];
+  S.fastPad = bt(0);
   const st = { a: bt(0), b: bt(1), y: bt(2), x: bt(3), select: bt(8), start: bt(9),
     up: bt(12) || ax[1] < -0.5, down: bt(13) || ax[1] > 0.5, left: bt(14) || ax[0] < -0.5, right: bt(15) || ax[0] > 0.5 };
   for (const k in st) {

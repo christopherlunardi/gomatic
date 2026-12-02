@@ -109,6 +109,8 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
 - Pace (Chris: "a little too fast and not separated"): each event has its own time; ticks are a steady beat (0.07-0.16 s,
   ~9 s for a whole board), and each side is introduced ("BLACK'S CAPTURED STONES"), counted, then held on "BLACK HAS n" before
   white starts. The side being counted is lit in the banner.
+- Hold A / Space / Enter / a finger on the screen: the count runs 4x (S.fastKey/fastPad/fastTouch). Start/Esc or the panel's
+  SKIP button skips; a plain tap does nothing (Chris likes the slow count).
 - LOOK (Desktop/Workstation) lives in the pause menu, not in game setup (Chris: themes in game setup "is kind of odd").
 
 ## The count, shown (Chris 2026-12-01: "show the counting of the score in a cool way... important for people to understand")
