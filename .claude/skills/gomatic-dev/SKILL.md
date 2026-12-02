@@ -112,7 +112,8 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
   aren't just white." So if looks come back, they are whole desktop styles (different windows, patterns, icons, layouts of the
   same era and others), not palette swaps. Not now: "get the next version of the game in the current color".
 
-## Workshop round 3 (2026-12-01, open): desktop styles
+## Workshop round 3 (2026-12-01, DECIDED): keep the 1-bit desktop as the look; WORKSTATION is a second look, chosen with
+## LOOK in GoMatic's settings (Settings.style 1 or 3, applies at once). Styles 2 and 4 were passed on (code still present).
 - STYLES in game.js (#style-N / Settings.style): 1 current 1-bit desktop; 2 original desktop (scroll bars + resize box on the
   window, rounded screen corners, bold lettering, double-bordered dialogs, heavier shadows); 3 workstation (teal desktop, gray
   beveled windows, blue gradient title bar with three boxes, raised buttons, sunken fields, wooden board, shaded stones);

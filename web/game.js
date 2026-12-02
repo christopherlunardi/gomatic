@@ -90,6 +90,8 @@ function text(s, x, y, o = {}) {
 // ---------- desktop styles (workshop round 3, 2026-12-01) ----------
 // Whole desktop styles on the same layout: each draws its own desktop, windows, cards (the panel's boxes), buttons, dialogs and
 // board. Chris: "realistic desktop options... and other vibes that aren't just white" (not palette swaps). All our own drawing.
+// In the game (Chris, 2026-12-01): LOOK in GoMatic's settings picks 1 DESKTOP (the default) or 3 WORKSTATION. Styles 2 and 4
+// were workshop options he passed on; their drawing is still here for now.
 // 1 current (the 1-bit desktop), 2 original desktop (closer to the first-generation desktop: scroll bars, resize box, rounded
 // screen corners, bold lettering, double-bordered dialogs), 3 workstation (the 90s: teal desktop, gray beveled windows, blue
 // title bar, wooden board), 4 text mode (blue text screen: line frames, bracketed buttons, highlighted selection).
@@ -639,6 +641,7 @@ function controlPanel(first) {
     { kind: "text", hide: () => Settings.mode !== "adaptive", text: () => pr.games ? "I'VE LEARNED FROM " + pr.games + " GAME" + (pr.games > 1 ? "S" : "") + " WITH YOU." : "I'LL LEARN YOUR LEVEL AS WE PLAY.",
       text2: () => "NEXT GAME I'LL PLAY LIKE " + rankOf(pr.rating) + (pr.games ? "  (W " + pr.wins + " L " + pr.losses + ")" : "") },
     { kind: "choice", label: "YOU PLAY", opts: ["BLACK", "WHITE", "RANDOM"], get: () => ["black", "white", "random"].indexOf(Settings.color), set: (i) => { Settings.color = ["black", "white", "random"][i]; } },
+    { kind: "choice", label: "LOOK", opts: ["DESKTOP", "WORKSTATION"], get: () => (Settings.style === 3 ? 1 : 0), set: (i) => { Settings.style = i ? 3 : 1; saveSettings(); layout(); } },
     { kind: "choice", label: "BOARD", opts: ["9 X 9", "13 X 13"], get: () => Math.max(0, [9, 13].indexOf(Settings.size)), set: (i) => { Settings.size = [9, 13][i]; } },
     { kind: "buttons", btns: [{ label: "PLAY", def: true, act: () => { saveSettings(); Sound.select(); newGame(); } }].concat(first ? [] : [{ label: "CANCEL", act: () => { Sound.beep(); closeDialog(); } }]) },
   ];
