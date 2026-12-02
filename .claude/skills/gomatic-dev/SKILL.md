@@ -86,7 +86,8 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
   sideways, TURN ME SIDEWAYS). Manifest orientation landscape (Android locks it; iPhones ignore it, hence the screen).
 - Idea for later (Chris): a phone version where the board fills a lot of space up top. Not now.
 
-## Workshop round 1 (2026-12-01, open): layouts, home screens, live score, controller access
+## Workshop round 1 (2026-12-01, DECIDED: layout 2 big board, home 2 desktop icons, meter 2 win chance; the other options'
+## code was removed). History:
 - Chris: the d-pad can't reach PASS/HINT/RESIGN; the top menu bar is just decoration; wants more room for the board; asked for
   a few home screens and ideas to maximize play space; wants an upright touch version (board filling the top, options below);
   asked about a live score (keep it simple).
