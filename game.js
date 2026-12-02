@@ -709,6 +709,8 @@ function drawWindow(x, y, w, h, title) {
   const tw = textW(title, { bold: true }) + 16; rect(x + (w - tw) / 2, y + 2, tw, 15, WH); text(title, x + w / 2, y + 6, { center: true, bold: true });
   rect(x, y + 19, w, 1, BK);
 }
+// a small square marking whose point this is (o > 0 black's)
+function mark(x, y, o) { if (o > 0) rect(x - 3, y - 3, 7, 7, BK); else { rect(x - 3, y - 3, 7, 7, WH); frame(x - 3, y - 3, 7, 7); } }
 function drawBoard() {
   const g = game, { bx, by, bw, gx, gy, cell, N, stone } = L;
   rect(bx + 2, by + 2, bw, bw, BK); rect(bx, by, bw, bw, WH); frame(bx, by, bw, bw);
@@ -725,16 +727,17 @@ function drawBoard() {
     if (c) {
       const cnt = S.cnt && S.cnt.g === g ? S.cnt : null;
       // after the count the dead stones stay off the board; their points show whose they became
-      if (g.over && g.dead.has(p) && !cnt) { const o = sc && sc.own[p]; if (o > 0) rect(x - 3, y - 3, 7, 7, BK); else if (o < 0) { rect(x - 3, y - 3, 7, 7, WH); frame(x - 3, y - 3, 7, 7); } continue; }
-      if (cnt && cnt.gone.has(p)) { if (cnt.shown.has(p)) { const o = cnt.own[p]; if (o > 0) rect(x - 3, y - 3, 7, 7, BK); else { rect(x - 3, y - 3, 7, 7, WH); frame(x - 3, y - 3, 7, 7); } } continue; }
+      if (g.over && g.dead.has(p) && !cnt) { const o = sc && sc.own[p]; if (o) mark(x, y, o); continue; }
+      if (cnt && cnt.gone.has(p)) { if (cnt.shown.has(p)) { const o = cnt.own[p]; mark(x, y, o); } continue; }
       const isDead = dead && dead.has(p);
-      let img = c === BLACK ? (isDead ? stone.gb : stone.b) : (isDead ? stone.gw : stone.w);
-      if (animP.has(p)) { const a = S.anims.find((a) => a.k === "drop" && a.p === p); if (a.t < 0.05) img = c === BLACK ? stone.gb : stone.gw; }
+      const d = c;
+      let img = d === BLACK ? (isDead ? stone.gb : stone.b) : (isDead ? stone.gw : stone.w);
+      if (animP.has(p)) { const a = S.anims.find((a) => a.k === "drop" && a.p === p); if (a.t < 0.05) img = d === BLACK ? stone.gb : stone.gw; }
       ctx.drawImage(img, x - r, y - r);
-      if (isDead) { rect(x - 3, y - 3, 7, 7, c === BLACK ? WH : BK); }
-      if (p === g.b.last && !dead) { const mc = c === BLACK ? WH : BK; frame(x - 3, y - 3, 7, 7, mc); }
-      if (cnt && cnt.shown.has(p)) { rect(x - 2, y - 2, 5, 5, c === BLACK ? WH : BK); }
-    } else if (sc && sc.own[p] && (!S.cnt || S.cnt.shown.has(p))) { const o = sc.own[p]; if (o > 0) rect(x - 3, y - 3, 7, 7, BK); else { rect(x - 3, y - 3, 7, 7, WH); frame(x - 3, y - 3, 7, 7); } }
+      if (isDead) { rect(x - 3, y - 3, 7, 7, d === BLACK ? WH : BK); }
+      if (p === g.b.last && !dead) { const mc = d === BLACK ? WH : BK; frame(x - 3, y - 3, 7, 7, mc); }
+      if (cnt && cnt.shown.has(p)) { rect(x - 2, y - 2, 5, 5, d === BLACK ? WH : BK); }
+    } else if (sc && sc.own[p] && (!S.cnt || S.cnt.shown.has(p))) { const o = sc.own[p]; mark(x, y, o); }
   }
   for (const a of S.anims) if (a.k === "poof") { const [x, y] = ptXY(a.p), r = Math.round(stone.r * (1 - a.t / 0.3)); if (r > 1) { ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.clip(); rect(x - r, y - r, 2 * r + 1, 2 * r + 1, a.col === BLACK ? P50 : P25); ctx.restore(); } }
   // hint: a blinking ring

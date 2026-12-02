@@ -106,6 +106,12 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
   then the result. ~4 s total whatever the size; any press skips. Afterwards dead stones stay off with their points marked.
   Chris may want a switch to turn it off later.
 
+## Workshop round 2 (2026-12-01, DECIDED: keep the current black and white)
+- Six color looks (recolored screens: green screen, amber, LCD...) were tried and dropped. Chris: "Sticking with the colors we
+  already have. I was not thinking a few reversed colors but some other realistic desktop options... and some other vibes that
+  aren't just white." So if looks come back, they are whole desktop styles (different windows, patterns, icons, layouts of the
+  same era and others), not palette swaps. Not now: "get the next version of the game in the current color".
+
 ## Updates
 - A new build downloads in the background (service worker) and is switched to at once when no game is under way, otherwise a few
   seconds after that game ends (maybeUpdate). Chris 2026-12-01: updates never showed because it waited for LOAD NEW BUILD.

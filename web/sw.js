@@ -1,7 +1,7 @@
 // GoMatic's service worker (made by tools/web.py): keeps every file of one build in its own cache so the game plays offline.
 // The KataGo networks (nets/) are big and rarely change, so they live in their own cache that builds share: fetched once, kept.
 // A newer build installs in the background and waits; the game tells it to take over (message "skip"), then the old cache goes.
-const BUILD = 17, CACHE = "gomatic-" + BUILD, NETS = "gomatic-nets", FILES = ["./", "brain-worker.js", "brain.js", "game.js", "go.js", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "index.html", "kata-wasm/tfjs-backend-wasm-simd.wasm", "kata-wasm/tfjs-backend-wasm-threaded-simd.wasm", "kata-wasm/tfjs-backend-wasm.wasm", "kata.js", "logo.js", "manifest.webmanifest", "pwa.js"];
+const BUILD = 18, CACHE = "gomatic-" + BUILD, NETS = "gomatic-nets", FILES = ["./", "brain-worker.js", "brain.js", "game.js", "go.js", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "index.html", "kata-wasm/tfjs-backend-wasm-simd.wasm", "kata-wasm/tfjs-backend-wasm-threaded-simd.wasm", "kata-wasm/tfjs-backend-wasm.wasm", "kata.js", "logo.js", "manifest.webmanifest", "pwa.js"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))));
 });
