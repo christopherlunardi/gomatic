@@ -109,6 +109,18 @@
       for (const s of this.chain(p)) for (let i = 0; i < 4; i++) { const q = s + DIRS[i]; if (this.c[q] === EMPTY) seen.add(q); }
       return seen.size;
     }
+    // territory score (GoMatic's rules since 2026-12-01): surrounded empty points (dead stones' points included) plus prisoners
+    // (stones captured during play plus the other side's dead stones); black minus white, no komi
+    territory(dead) {
+      const a = this.area(dead); let bT = 0, wT = 0, bD = 0, wD = 0;
+      for (const p of PTS) {
+        const isDead = dead && dead.has(p), c = this.c[p];
+        if (isDead) { if (c === BLACK) wD++; else if (c === WHITE) bD++; }
+        if (c === EMPTY || isDead) { if (a.own[p] > 0) bT++; else if (a.own[p] < 0) wT++; }
+      }
+      const bP = this.caps[BLACK] + bD, wP = this.caps[WHITE] + wD;
+      return { diff: bT + bP - (wT + wP), bT, wT, bP, wP, black: bT + bP, white: wT + wP, own: a.own };
+    }
     // area score (stones + surrounded empty points), black minus white, no komi; dead = set of points to treat as removed
     area(dead) {
       const c = this.c.slice(); if (dead) for (const p of dead) c[p] = EMPTY;

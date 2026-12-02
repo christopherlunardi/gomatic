@@ -6,7 +6,7 @@
   const E = root.GoEngine, PASS = -1, BLACK = 1, WHITE = 2;
   const SC = 22, GC = 19;
 
-  // ---- network inputs (KataGo's version 7 features; ladder and pass-alive planes are left empty) ----
+  // ---- network inputs (KataGo's version 7 features; ladder and pass-alive planes are left empty; territory rules) ----
   // moves: the game so far as [{p, col}] (p = board point or PASS)
   function features(G, b, moves, komi, spatial, global, off, goff) {
     const N = G.N, W = G.W, pla = b.turn, opp = 3 - pla, at = (p, ch) => off + (((p / W | 0) - 1) * N + (p % W - 1)) * SC + ch;
@@ -30,14 +30,10 @@
     }
     const selfKomi = pla === WHITE ? komi : -komi;
     global[goff + 5] = selfKomi / 20;
-    // Chinese rules: simple ko, area scoring, no suicide, no tax: nothing to set for those
+    // GoMatic's rules (Japanese style since 2026-12-01): simple ko, territory scoring, no points in seki, no suicide
+    global[goff + 9] = 1; global[goff + 10] = 1;
     const last = moves[moves.length - 1];
     global[goff + 14] = last && last.p === PASS ? 1 : 0;
-    // komi parity wave (area scoring)
-    const even = (N * N) % 2 === 0;
-    const floor = even ? Math.floor(selfKomi / 2) * 2 : Math.floor((selfKomi - 1) / 2) * 2 + 1;
-    const d = Math.max(0, Math.min(2, selfKomi - floor));
-    global[goff + 18] = d < 0.5 ? d : d < 1.5 ? 1 - d : d - 2;
   }
 
   // ---- the brain ----
@@ -94,7 +90,7 @@
         leaves.forEach((lf, i) => {
           const r = evs[i], node = lf.node, b = lf.b;
           let v; // value for the player who just moved into node (= opposite of b.turn)
-          if (b.passes >= 2) { const a = b.area(null).diff - komi; const winB = a > 0 ? 1 : 0; v = this.util({ winBlack: winB, leadBlack: a }, 3 - b.turn); }
+          if (b.passes >= 2) { const a = b.territory(null).diff - komi; const winB = a > 0 ? 1 : 0; v = this.util({ winBlack: winB, leadBlack: a }, 3 - b.turn); }
           else {
             if (!node.kids && !node.dead && node !== root) { node.kids = this.priors(b, r, null).map((k) => ({ move: k.move, P: k.P, n: 0, w: 0, vl: 0, kids: null })); node.r = r; }
             v = -this.util(r, b.turn);

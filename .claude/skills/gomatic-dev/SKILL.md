@@ -100,6 +100,14 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
   {picks:{layout,home,meter}, notes, submitted, at} (db rule: feedback read view, write owner). Read it with db_get. Record his picks here, then make them
   the defaults and drop the others.
 
+## Rules: territory scoring (Chris 2026-12-01: "the stones you collected, the spaces you surrounded, and then your bonus")
+- Score = surrounded empty points (dead stones' points included) + prisoners (captured in play + the other side's dead stones);
+  komi 6.5 to white (Settings.komi forced). Board.territory(dead) in go.js. KataGo is told territory rules (global inputs 9 and 10,
+  no komi wave) so its play, win chance and counting match. SGF RU[Japanese]. (Before this: area scoring, komi 7.5.)
+- The count animation: dead stones come off into the captor's pile, then for black then white the captured stones count up as a
+  row of little stones and the surrounded spaces tick in, then white's komi. Banner: total, SPACES n, CAPTURES n, the pile, phase.
+- LOOK (Desktop/Workstation) lives in the pause menu, not in game setup (Chris: themes in game setup "is kind of odd").
+
 ## The count, shown (Chris 2026-12-01: "show the counting of the score in a cool way... important for people to understand")
 - DONE COUNTING (or X) runs startCount: dead stones poof off one by one, then each black point (stones + surrounded empties) gets
   marked with a tick while a big counter climbs, then white's, then komi is added ("WHITE GETS 7.5 KOMI FOR MOVING SECOND"),

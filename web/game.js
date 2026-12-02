@@ -269,7 +269,7 @@ const Games = (() => {
     add(rec) { list.push(rec); if (list.length > 500) list.shift(); store.set("games", list); },
     sgf(rec) {
       const G = E.make(rec.size), you = "You", gm = "GoMatic (" + rec.level + (rec.engine === "builtin" ? ", built-in AI" : rec.engine === "standin" ? ", warming up" : "") + ")";
-      let s = "(;GM[1]FF[4]CA[UTF-8]SZ[" + rec.size + "]KM[" + rec.komi + "]RU[Chinese]PB[" + (rec.human === BLACK ? you : gm) + "]PW[" + (rec.human === WHITE ? you : gm) + "]";
+      let s = "(;GM[1]FF[4]CA[UTF-8]SZ[" + rec.size + "]KM[" + rec.komi + "]RU[" + (rec.rules || "Chinese") + "]PB[" + (rec.human === BLACK ? you : gm) + "]PW[" + (rec.human === WHITE ? you : gm) + "]";
       s += "RE[" + rec.re + "]DT[" + new Date(rec.t).toISOString().slice(0, 10) + "]GN[GoMatic " + rec.mode + "]";
       for (const m of rec.moves) s += ";" + (m.col === BLACK ? "B" : "W") + "[" + sgfPt(rec.size, m.p, G) + "]";
       return s + ")";
@@ -332,7 +332,8 @@ function clearOpen() { store.set("open", null); }
 function sendQuit(g, why) { if (g && !g.over && g.log.length && !g.quitSent) { g.quitSent = true; Tele.add("quit", gameRecord(g, { why, result: "quit" })); clearOpen(); } }
 
 // ---------- settings ----------
-const Settings = Object.assign({ mode: "adaptive", level: 2, color: "black", size: 9, komi: 7.5 }, store.get("settings", {}));
+const Settings = Object.assign({ mode: "adaptive", level: 2, color: "black", size: 9 }, store.get("settings", {}));
+Settings.komi = 6.5; // territory scoring's usual bonus for white (GoMatic switched from area scoring and 7.5 on 2026-12-01)
 if (![9, 13].includes(Settings.size)) Settings.size = 9;
 const saveSettings = () => store.set("settings", Settings);
 
@@ -515,7 +516,7 @@ function finishLight(g, s) {
   if (g.b.moves > g.N * 3 && wr < 0.04 && g.st >= 8) { endGame({ resign: g.ai }); return; }
   let mv = g.G.pick(s, g.st * 9 / MAXST, rand);
   if (g.G.settled(g.b, g.own) && (g.b.last === PASS || g.b.moves > g.N * g.N * 0.6)) mv = PASS;
-  if (g.b.last === PASS && g.b.moves > 1) { const d = g.b.area(g.G.deadStones(g.b, g.own)).diff - g.komi; if ((g.ai === BLACK ? d : -d) > 1 && wr > 0.55) mv = PASS; }
+  if (g.b.last === PASS && g.b.moves > 1) { const d = g.b.territory(g.G.deadStones(g.b, g.own)).diff - g.komi; if ((g.ai === BLACK ? d : -d) > 1 && wr > 0.55) mv = PASS; }
   if (mv !== PASS && !canPlay(mv)) mv = s.ranked().map((m) => m.move).find((m) => m === PASS || canPlay(m));
   if (mv === undefined) mv = PASS;
   react(g, wr, mv); doMove(mv);
@@ -568,42 +569,59 @@ function toggleDead(p) {
   // a whole connected area of that colour goes together
   for (const s of ch) on ? g.dead.add(s) : g.dead.delete(s); Sound.beep(); g.fixes = (g.fixes || 0) + 1;
 }
-function score() { const g = game, a = g.b.area(g.dead); return { diff: a.diff - g.komi, black: a.black, white: a.white + g.komi, own: a.own }; }
+function score() { const g = game, t = g.b.territory(g.dead); return { diff: t.diff - g.komi, black: t.black, white: t.white + g.komi, own: t.own, t }; }
 // ---------- the count, shown (Chris 2026-12-01: show the counting in a cool way so people understand the score) ----------
 // After DONE COUNTING: the dead stones lift off one by one, then every black point (stones and the empty points they surround)
 // lights up with a tick while BLACK's counter climbs, then white's, then komi is added to white, then the winner. Any press skips.
 function startCount(how) {
-  const g = game, a = g.b.area(g.dead), dead = [...g.dead], bl = [], wh = [];
-  for (const p of g.G.PTS) { if (a.own[p] > 0) bl.push(p); else if (a.own[p] < 0) wh.push(p); }
-  const total = dead.length + bl.length + wh.length, step = Math.min(0.045, 4.2 / Math.max(1, total));
-  S.cnt = { g, how, dead, bl, wh, own: a.own, t: 0, step, shown: new Set(), gone: new Set(), b: 0, w: 0, komi: false, done: false, endT: 0 };
+  // territory counting (Chris 2026-12-01: "the stones you collected, the spaces you surrounded, and then your bonus"):
+  // 1 dead stones come off and join the captor's pile, 2 black's captured stones count up, 3 black's surrounded spaces tick in,
+  // 4 the same for white, 5 white's komi bonus. Each step is a list of events played one per tick.
+  const g = game, t = g.b.territory(g.dead), own = t.own, dead = [...g.dead], ev = [];
+  for (const p of dead) ev.push({ k: "dead", p, to: g.b.c[p] === BLACK ? WHITE : BLACK });
+  for (const side of [BLACK, WHITE]) {
+    for (let i = 0; i < g.b.caps[side]; i++) ev.push({ k: "cap", side });
+    for (const p of g.G.PTS) if ((g.b.c[p] === 0 || g.dead.has(p)) && (side === BLACK ? own[p] > 0 : own[p] < 0)) ev.push({ k: "space", side, p });
+  }
+  const step = Math.min(0.06, 5 / Math.max(1, ev.length));
+  S.cnt = { g, how, ev, i: 0, t: 0, step, own, shown: new Set(), gone: new Set(), pile: { 1: 0, 2: 0 }, spaces: { 1: 0, 2: 0 }, phase: "", komi: false, done: false, endT: 0 };
   S.face = "think"; say("LET'S COUNT IT UP.", 30);
 }
 function countStep(dt) {
   const c = S.cnt; if (!c || c.done) return; c.t += dt;
-  const d = c.dead.length, nb = c.bl.length, nw = c.wh.length, t0 = 0.5, k = Math.floor((c.t - t0) / c.step);
-  if (c.t < t0) return;
-  // dead stones first, then black points, then white points
-  const want = Math.min(k + 1, d + nb + nw), have = c.gone.size + c.shown.size;
-  for (let i = have; i < want; i++) {
-    if (i < d) { const p = c.dead[i]; c.gone.add(p); S.anims.push({ k: "poof", p, col: c.g.b.c[p], t: 0 }); Sound.tickDead(); }
-    else if (i < d + nb) { c.shown.add(c.bl[i - d]); c.b++; Sound.tick(c.b, 0); }
-    else { c.shown.add(c.wh[i - d - nb]); c.w++; Sound.tick(c.w, 1); }
+  if (c.t < 0.5) return;
+  const want = Math.min(c.ev.length, Math.floor((c.t - 0.5) / c.step) + 1);
+  while (c.i < want) {
+    const e = c.ev[c.i++];
+    if (e.k === "dead") { c.gone.add(e.p); c.pile[e.to]++; c.phase = "DEAD STONES BECOME CAPTURES"; S.anims.push({ k: "poof", p: e.p, col: c.g.b.c[e.p], t: 0 }); Sound.tickDead(); }
+    else if (e.k === "cap") { c.pile[e.side]++; c.phase = (e.side === BLACK ? "BLACK'S" : "WHITE'S") + " CAPTURED STONES"; Sound.tickDead(); }
+    else { c.shown.add(e.p); c.spaces[e.side]++; c.phase = (e.side === BLACK ? "BLACK'S" : "WHITE'S") + " SURROUNDED SPACES"; Sound.tick(c.spaces[e.side], e.side - 1); }
   }
-  if (want >= d + nb + nw) {
+  if (c.i >= c.ev.length) {
     if (!c.endT) c.endT = c.t;
-    if (!c.komi && c.t - c.endT > 0.5) { c.komi = true; Sound.select(); }
-    if (c.t - c.endT > 1.6) { c.done = true; S.cnt = null; endGame(Object.assign({}, c.how, { counted: true })); }
+    if (!c.komi && c.t - c.endT > 0.5) { c.komi = true; c.phase = "WHITE GETS " + c.g.komi + " KOMI FOR MOVING SECOND"; Sound.select(); }
+    if (c.t - c.endT > 2.2) { c.done = true; S.cnt = null; endGame(Object.assign({}, c.how, { counted: true })); }
   }
 }
 function skipCount() { const c = S.cnt; if (!c) return; c.done = true; S.cnt = null; endGame(Object.assign({}, c.how, { counted: true })); }
 function drawCountBanner() {
   const c = S.cnt, g = game; if (!c) return;
-  const w = Math.min(L.bw - 20, 240), x = L.bx + (L.bw - w) / 2, y = L.by + L.bw / 2 - 24;
-  card(x, y, w, 48);
-  disc(x + 16, y + 14, 5, BK); text(String(c.b), x + 28, y + 8, { scale: 2, bold: true });
-  disc(x + w / 2 + 16, y + 14, 5, BK); disc(x + w / 2 + 16, y + 14, 4, WH); text(String(c.w + (c.komi ? g.komi : 0)), x + w / 2 + 28, y + 8, { scale: 2, bold: true });
-  text(c.komi ? "WHITE GETS " + g.komi + " KOMI FOR MOVING SECOND" : c.gone.size < c.dead.length ? "DEAD STONES COME OFF" : "STONES + SURROUNDED POINTS", x + w / 2, y + 34, { center: true });
+  const w = Math.min(L.bw - 16, 280), x = L.bx + (L.bw - w) / 2, h = 84, y = L.by + L.bw / 2 - h / 2;
+  card(x, y, w, h);
+  [BLACK, WHITE].forEach((side, k) => {
+    const cx = x + 8 + k * (w / 2), cw = w / 2 - 14, tot = c.pile[side] + c.spaces[side] + (side === WHITE && c.komi ? g.komi : 0);
+    disc(cx + 6, cy(y) , 5, BK); if (side === WHITE) disc(cx + 6, cy(y), 4, WH);
+    text(String(tot), cx + 16, y + 7, { scale: 2, bold: true });
+    text("SPACES " + c.spaces[side], cx, y + 26); text("CAPTURES " + c.pile[side], cx, y + 36);
+    // the captured stones themselves, in a growing row
+    const n = c.pile[side], fit = Math.floor((cw - 14) / 7);
+    for (let i = 0; i < Math.min(n, fit); i++) { const sx = cx + 3 + i * 7, sy = y + 50; disc(sx, sy, 3, BK); if (side === BLACK) disc(sx, sy, 2, WH); }
+    if (n > fit) text("+" + (n - fit), cx + 3 + fit * 7, y + 47);
+    if (side === WHITE && c.komi) text("+" + g.komi + " KOMI", cx, y + 58);
+  });
+  rect(x + w / 2, y + 6, 1, h - 24, BK); rect(x + 6, y + h - 16, w - 12, 1, BK);
+  text(c.phase || "COUNTING", x + w / 2, y + h - 11, { center: true });
+  function cy(y0) { return y0 + 13; }
 }
 
 function endGame(how) {
@@ -612,10 +630,10 @@ function endGame(how) {
   let winner, margin = 0, line;
   if (how.resign) { winner = 3 - how.resign; line = (how.resign === g.human ? "YOU RESIGNED" : "GOMATIC RESIGNS"); margin = 12; }
   else { const sc = score(); winner = sc.diff > 0 ? BLACK : WHITE; margin = Math.abs(sc.diff);
-    line = (winner === BLACK ? "BLACK" : "WHITE") + " WINS BY " + margin + " (" + sc.black + " TO " + sc.white + ")"; }
+    line = (winner === BLACK ? "BLACK" : "WHITE") + " WINS BY " + margin + " (" + sc.black + " TO " + sc.white + ")"; g.tally = sc.t; }
   const won = winner === g.human; g.result = { winner, margin, line, won };
   Games.add({ t: g.t0 || Date.now(), secs: Math.round((Date.now() - (g.t0 || Date.now())) / 1000), size: g.N, komi: g.komi, human: g.human, mode: g.mode,
-    st: Math.round(g.baseSt * 10) / 10, level: rankOf(g.baseSt), moves: movesOf(g), dead: [...g.dead],
+    st: Math.round(g.baseSt * 10) / 10, level: rankOf(g.baseSt), rules: "Japanese", moves: movesOf(g), dead: [...g.dead],
     re: (winner === BLACK ? "B+" : "W+") + (how.resign ? "R" : margin), won, calibrated: g.calibrated !== false, engine: g.engine || "katago" });
   let moved = 0; const stBefore = Profile.get().rating;
   if (g.mode === "adaptive" && g.engine === "katago") moved = Profile.record(won, margin, { st: g.baseSt, size: g.N, mode: g.mode, first: g.first, caps: g.humanCaps });
@@ -641,7 +659,6 @@ function controlPanel(first) {
     { kind: "text", hide: () => Settings.mode !== "adaptive", text: () => pr.games ? "I'VE LEARNED FROM " + pr.games + " GAME" + (pr.games > 1 ? "S" : "") + " WITH YOU." : "I'LL LEARN YOUR LEVEL AS WE PLAY.",
       text2: () => "NEXT GAME I'LL PLAY LIKE " + rankOf(pr.rating) + (pr.games ? "  (W " + pr.wins + " L " + pr.losses + ")" : "") },
     { kind: "choice", label: "YOU PLAY", opts: ["BLACK", "WHITE", "RANDOM"], get: () => ["black", "white", "random"].indexOf(Settings.color), set: (i) => { Settings.color = ["black", "white", "random"][i]; } },
-    { kind: "choice", label: "LOOK", opts: ["DESKTOP", "WORKSTATION"], get: () => (Settings.style === 3 ? 1 : 0), set: (i) => { Settings.style = i ? 3 : 1; saveSettings(); layout(); } },
     { kind: "choice", label: "BOARD", opts: ["9 X 9", "13 X 13"], get: () => Math.max(0, [9, 13].indexOf(Settings.size)), set: (i) => { Settings.size = [9, 13][i]; } },
     { kind: "buttons", btns: [{ label: "PLAY", def: true, act: () => { saveSettings(); Sound.select(); newGame(); } }].concat(first ? [] : [{ label: "CANCEL", act: () => { Sound.beep(); closeDialog(); } }]) },
   ];
@@ -657,6 +674,7 @@ function menuDialog() {
   const btns = [["RESUME", () => closeDialog()], ["NEW GAME", () => openDialog(controlPanel(false))], ["HOME", () => goHome()]];
   if (live) btns.push(["PASS", () => { closeDialog(); if (g.b.turn === g.human) doMove(PASS); else toast("WAIT FOR YOUR TURN"); }], ["RESIGN", () => openDialog(confirmDialog("RESIGN THIS GAME?", "RESIGN", () => endGame({ resign: g.human })))]);
   btns.push([() => "SOUND: " + (Sound.muted() ? "OFF" : "ON"), () => { Sound.toggle(); }]);
+  btns.push([() => "LOOK: " + (Settings.style === 3 ? "WORKSTATION" : "DESKTOP"), () => { Settings.style = Settings.style === 3 ? 1 : 3; saveSettings(); layout(); }]);
   btns.push([() => "SEND PLAY DATA: " + (Tele.on() ? "ON" : "OFF"), () => { Tele.set(Tele.on() ? "no" : "yes"); toast(Tele.on() ? "THANKS! PLAY DATA ON" : "PLAY DATA OFF"); }]);
   btns.push([() => "COPY MY GAMES (" + Games.list().length + ")", () => { const t = Games.all();
     if (!t) { toast("NO FINISHED GAMES YET"); return; }
@@ -838,7 +856,7 @@ function drawBoard() {
       ctx.drawImage(img, x - r, y - r);
       if (isDead) { rect(x - 3, y - 3, 7, 7, d === BLACK ? WH : BK); }
       if (p === g.b.last && !dead) { const mc = d === BLACK ? WH : BK; frame(x - 3, y - 3, 7, 7, mc); }
-      if (cnt && cnt.shown.has(p)) { rect(x - 2, y - 2, 5, 5, d === BLACK ? WH : BK); }
+
     } else if (sc && sc.own[p] && (!S.cnt || S.cnt.shown.has(p))) { const o = sc.own[p]; mark(x, y, o); }
   }
   for (const a of S.anims) if (a.k === "poof") { const [x, y] = ptXY(a.p), r = Math.round(stone.r * (1 - a.t / 0.3)); if (r > 1) { ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.clip(); rect(x - r, y - r, 2 * r + 1, 2 * r + 1, a.col === BLACK ? P50 : P25); ctx.restore(); } }
