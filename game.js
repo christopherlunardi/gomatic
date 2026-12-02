@@ -148,6 +148,9 @@ const Sound = (() => {
     chime() { [[392, 0], [587.3, 0.05], [784, 0.1], [987.8, 0.15], [1568, 0.2]].forEach(([f, t], i) => { tone(f, t, 2.2 - i * 0.2, "triangle", 0.11); tone(f * 2.003, t, 0.9, "sine", 0.025); }); },
     win() { [523, 659, 784, 1046].forEach((f, i) => tone(f, i * 0.09, 0.3, "square", 0.06)); },
     lose() { [392, 330, 262].forEach((f, i) => tone(f, i * 0.14, 0.35, "triangle", 0.12)); },
+    // counting ticks: black's climb on a lower voice than white's, each a little higher than the last
+    tick(n, side) { tone((side ? 660 : 440) * Math.pow(2, Math.min(n, 60) / 48), 0, 0.03, "square", 0.04); },
+    tickDead() { noise(0, 0.05, 1800, 2, 0.6); },
     think() { tone(2000 + Math.random() * 1600, 0, 0.012, "square", 0.012); },
   };
 })();
@@ -501,8 +504,46 @@ function toggleDead(p) {
   for (const s of ch) on ? g.dead.add(s) : g.dead.delete(s); Sound.beep(); g.fixes = (g.fixes || 0) + 1;
 }
 function score() { const g = game, a = g.b.area(g.dead); return { diff: a.diff - g.komi, black: a.black, white: a.white + g.komi, own: a.own }; }
+// ---------- the count, shown (Chris 2026-12-01: show the counting in a cool way so people understand the score) ----------
+// After DONE COUNTING: the dead stones lift off one by one, then every black point (stones and the empty points they surround)
+// lights up with a tick while BLACK's counter climbs, then white's, then komi is added to white, then the winner. Any press skips.
+function startCount(how) {
+  const g = game, a = g.b.area(g.dead), dead = [...g.dead], bl = [], wh = [];
+  for (const p of g.G.PTS) { if (a.own[p] > 0) bl.push(p); else if (a.own[p] < 0) wh.push(p); }
+  const total = dead.length + bl.length + wh.length, step = Math.min(0.045, 4.2 / Math.max(1, total));
+  S.cnt = { g, how, dead, bl, wh, own: a.own, t: 0, step, shown: new Set(), gone: new Set(), b: 0, w: 0, komi: false, done: false, endT: 0 };
+  S.face = "think"; say("LET'S COUNT IT UP.", 30);
+}
+function countStep(dt) {
+  const c = S.cnt; if (!c || c.done) return; c.t += dt;
+  const d = c.dead.length, nb = c.bl.length, nw = c.wh.length, t0 = 0.5, k = Math.floor((c.t - t0) / c.step);
+  if (c.t < t0) return;
+  // dead stones first, then black points, then white points
+  const want = Math.min(k + 1, d + nb + nw), have = c.gone.size + c.shown.size;
+  for (let i = have; i < want; i++) {
+    if (i < d) { const p = c.dead[i]; c.gone.add(p); S.anims.push({ k: "poof", p, col: c.g.b.c[p], t: 0 }); Sound.tickDead(); }
+    else if (i < d + nb) { c.shown.add(c.bl[i - d]); c.b++; Sound.tick(c.b, 0); }
+    else { c.shown.add(c.wh[i - d - nb]); c.w++; Sound.tick(c.w, 1); }
+  }
+  if (want >= d + nb + nw) {
+    if (!c.endT) c.endT = c.t;
+    if (!c.komi && c.t - c.endT > 0.5) { c.komi = true; Sound.select(); }
+    if (c.t - c.endT > 1.6) { c.done = true; S.cnt = null; endGame(Object.assign({}, c.how, { counted: true })); }
+  }
+}
+function skipCount() { const c = S.cnt; if (!c) return; c.done = true; S.cnt = null; endGame(Object.assign({}, c.how, { counted: true })); }
+function drawCountBanner() {
+  const c = S.cnt, g = game; if (!c) return;
+  const w = Math.min(L.bw - 20, 240), x = L.bx + (L.bw - w) / 2, y = L.by + L.bw / 2 - 24;
+  rect(x + 3, y + 3, w, 48, BK); rect(x, y, w, 48, WH); frame(x, y, w, 48); frame(x + 2, y + 2, w - 4, 44);
+  disc(x + 16, y + 14, 5, BK); text(String(c.b), x + 28, y + 8, { scale: 2, bold: true });
+  disc(x + w / 2 + 16, y + 14, 5, BK); disc(x + w / 2 + 16, y + 14, 4, WH); text(String(c.w + (c.komi ? g.komi : 0)), x + w / 2 + 28, y + 8, { scale: 2, bold: true });
+  text(c.komi ? "WHITE GETS " + g.komi + " KOMI FOR MOVING SECOND" : c.gone.size < c.dead.length ? "DEAD STONES COME OFF" : "STONES + SURROUNDED POINTS", x + w / 2, y + 34, { center: true });
+}
+
 function endGame(how) {
-  const g = game; if (g.over) return; g.over = true; g.scoring = false; S.search = null; S.searchFor = null;
+  const g = game; if (g.over) return;
+  if (!how.resign && !how.counted && !S.cnt && g.scoring) { startCount(how); return; } g.over = true; g.scoring = false; S.search = null; S.searchFor = null;
   let winner, margin = 0, line;
   if (how.resign) { winner = 3 - how.resign; line = (how.resign === g.human ? "YOU RESIGNED" : "GOMATIC RESIGNS"); margin = 12; }
   else { const sc = score(); winner = sc.diff > 0 ? BLACK : WHITE; margin = Math.abs(sc.diff);
@@ -701,13 +742,18 @@ function drawBoard() {
   for (const p of g.G.PTS) {
     const c = g.b.c[p]; const [x, y] = ptXY(p), r = stone.r;
     if (c) {
+      const cnt = S.cnt && S.cnt.g === g ? S.cnt : null;
+      // after the count the dead stones stay off the board; their points show whose they became
+      if (g.over && g.dead.has(p) && !cnt) { const o = sc && sc.own[p]; if (o > 0) rect(x - 3, y - 3, 7, 7, BK); else if (o < 0) { rect(x - 3, y - 3, 7, 7, WH); frame(x - 3, y - 3, 7, 7); } continue; }
+      if (cnt && cnt.gone.has(p)) { if (cnt.shown.has(p)) { const o = cnt.own[p]; if (o > 0) rect(x - 3, y - 3, 7, 7, BK); else { rect(x - 3, y - 3, 7, 7, WH); frame(x - 3, y - 3, 7, 7); } } continue; }
       const isDead = dead && dead.has(p);
       let img = c === BLACK ? (isDead ? stone.gb : stone.b) : (isDead ? stone.gw : stone.w);
       if (animP.has(p)) { const a = S.anims.find((a) => a.k === "drop" && a.p === p); if (a.t < 0.05) img = c === BLACK ? stone.gb : stone.gw; }
       ctx.drawImage(img, x - r, y - r);
       if (isDead) { rect(x - 3, y - 3, 7, 7, c === BLACK ? WH : BK); }
       if (p === g.b.last && !dead) { const mc = c === BLACK ? WH : BK; frame(x - 3, y - 3, 7, 7, mc); }
-    } else if (sc && sc.own[p]) { const o = sc.own[p]; if (o > 0) rect(x - 3, y - 3, 7, 7, BK); else { rect(x - 3, y - 3, 7, 7, WH); frame(x - 3, y - 3, 7, 7); } }
+      if (cnt && cnt.shown.has(p)) { rect(x - 2, y - 2, 5, 5, c === BLACK ? WH : BK); }
+    } else if (sc && sc.own[p] && (!S.cnt || S.cnt.shown.has(p))) { const o = sc.own[p]; if (o > 0) rect(x - 3, y - 3, 7, 7, BK); else { rect(x - 3, y - 3, 7, 7, WH); frame(x - 3, y - 3, 7, 7); } }
   }
   for (const a of S.anims) if (a.k === "poof") { const [x, y] = ptXY(a.p), r = Math.round(stone.r * (1 - a.t / 0.3)); if (r > 1) { ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.clip(); rect(x - r, y - r, 2 * r + 1, 2 * r + 1, a.col === BLACK ? P50 : P25); ctx.restore(); } }
   // hint: a blinking ring
@@ -771,12 +817,13 @@ function drawPanel() {
     rbox(bx, by, bw, 17, foc ? BK : WH, BK, 3);
     if (!on && !foc) { rect(bx + 2, by + 2, bw - 4, 13, P25); const tw = textW(label) + 4; rect(bx + (bw - tw) / 2, by + 4, tw, 9, WH); }
     text(label, bx + bw / 2, by + 5, { center: true, col: foc ? WH : BK }); S.panelBtns.push({ r: [bx, by, bw, 17], act, on }); };
-  if (g.scoring) { btn(x, y, w, "DONE COUNTING", () => endGame({})); btn(x, y + 21, w, "KEEP PLAYING", () => { g.scoring = false; g.dead.clear(); g.b.passes = 0; say("OK, PLAY ON."); }); }
+  if (S.cnt) { text("COUNTING... TAP TO SKIP", x + w / 2, y + 5, { center: true, col: L.look === 3 ? WH : BK }); }
+  else if (g.scoring) { btn(x, y, w, "DONE COUNTING", () => endGame({})); btn(x, y + 21, w, "KEEP PLAYING", () => { g.scoring = false; g.dead.clear(); g.b.passes = 0; say("OK, PLAY ON."); }); }
   else if (g.over) { btn(x, y, bw, "AGAIN", () => newGame()); btn(x + bw + 6, y, bw, "SETTINGS", () => openDialog(controlPanel(true))); }
   else { const my = g.b.turn === g.human; btn(x, y, bw, "PASS", () => doMove(PASS), my); btn(x + bw + 6, y, bw, "HINT", askHint, my); btn(x, y + 21, bw, "RESIGN", () => openDialog(confirmDialog("RESIGN THIS GAME?", "RESIGN", () => endGame({ resign: g.human })))); btn(x + bw + 6, y + 21, bw, "MENU", () => openDialog(menuDialog())); }
   y += 42;
   const ink = L.look === 3 ? WH : BK;
-  if ((S.padMode || !S.mouseMode) && !matchMedia("(pointer:coarse)").matches || S.padMode) { text(g.scoring ? "A MARK  X DONE" : S.focus >= 0 ? "LEFT: BACK TO BOARD" : "RIGHT EDGE: BUTTONS", x + w / 2, y + 2, { center: true, col: ink }); }
+  if ((S.padMode || !S.mouseMode) && !matchMedia("(pointer:coarse)").matches || S.padMode) { text(S.cnt ? "" : g.scoring ? "A MARK  X DONE" : S.focus >= 0 ? "LEFT: BACK TO BOARD" : "RIGHT EDGE: BUTTONS", x + w / 2, y + 2, { center: true, col: ink }); }
   text(brainLine(), x + w / 2, y + 14, { center: true, col: ink });
 }
 
@@ -899,7 +946,7 @@ function draw() {
     if (L.window) drawWindow(L.wx, L.wy, L.ww, L.wh, "GOMATIC  " + game.N + "X" + game.N);
     else if (!L.tall) { rect(L.px - 8, 0, W - L.px + 8, H, BK); }
     else { rect(0, L.py - 6, W, H - L.py + 6, BK); }
-    drawBoard(); drawPanel();
+    drawBoard(); drawPanel(); drawCountBanner();
   } else drawHome();
   if (S.toastT > 0) { const w = textW(S.toast) + 16, x = (W - w) / 2, y = H - 24; rect(x + 2, y + 2, w, 15, BK); rect(x, y, w, 15, WH); frame(x, y, w, 15); text(S.toast, W / 2, y + 4, { center: true }); }
   if (S.dlg) drawDialog(S.dlg);
@@ -920,6 +967,7 @@ function press(k) {
   if (S.phase === "splash") { startBoot(); return; }
   if (S.phase === "boot") { if (S.boot > 0.4) { S.boot = BOOT_END; } return; }
   if (S.dlg) { dialogInput(k); return; }
+  if (S.cnt) { skipCount(); return; }
   if (!game) { homeInput(k); return; }
   const g = game; S.mouseMode = false;
   if (k === "start") { Sound.beep(); openDialog(menuDialog()); return; }
@@ -973,6 +1021,7 @@ cv.addEventListener("pointerdown", (e) => {
   if (S.phase === "boot") { press("a"); return; }
   S.mouseMode = true; const [x, y] = worldXY(e);
   if (S.dlg) { dialogClick(x, y); return; }
+  if (S.cnt) { skipCount(); return; }
   if (L.menu && y < 20) { for (const [a, b, s] of S.menuHit || []) if (x >= a && x <= b) { Sound.beep(); if (s === "SOUND") { Sound.toggle(); toast("SOUND " + (Sound.muted() ? "OFF" : "ON")); } else if (s === "FILE") openDialog(controlPanel(!game)); else openDialog(game ? menuDialog() : controlPanel(true)); } return; }
   if (!game) { if (homeNow() === 1) { openDialog(controlPanel(true)); return; } for (const [hx, hy, hw, hh, i] of S.homeHit || []) if (x >= hx && x <= hx + hw && y >= hy && y <= hy + hh) { S.homeSel = i; HOME_ITEMS[i][1](); return; } return; }
   for (const b of S.panelBtns || []) { const [bx, by, bw, bh] = b.r; if (x >= bx && x <= bx + bw && y >= by && y <= by + bh) { if (b.on) { Sound.beep(); b.act(); } else Sound.bonk(); return; } }
@@ -1033,7 +1082,7 @@ function loop(now) {
   if (S.hint) S.hint.t += dt;
   for (const a of S.anims) a.t += dt; S.anims = S.anims.filter((a) => a.t < 0.35);
   if (S.dlg) S.dlg.t += dt;
-  if (game && S.phase === "play") { aiStep(dt); hintStep(); }
+  if (game && S.phase === "play") { aiStep(dt); hintStep(); countStep(dt); }
   draw(); present();
   requestAnimationFrame(loop);
 }

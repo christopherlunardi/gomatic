@@ -97,6 +97,12 @@ know" is filler. Keep replies short: what changed, one question if needed. Show 
 - Workshop page: a claude.ai artifact of screenshots (the game itself isn't an artifact). Record his picks here, then make them
   the defaults and drop the others.
 
+## The count, shown (Chris 2026-12-01: "show the counting of the score in a cool way... important for people to understand")
+- DONE COUNTING (or X) runs startCount: dead stones poof off one by one, then each black point (stones + surrounded empties) gets
+  marked with a tick while a big counter climbs, then white's, then komi is added ("WHITE GETS 7.5 KOMI FOR MOVING SECOND"),
+  then the result. ~4 s total whatever the size; any press skips. Afterwards dead stones stay off with their points marked.
+  Chris may want a switch to turn it off later.
+
 ## Updates
 - A new build downloads in the background (service worker) and is switched to at once when no game is under way, otherwise a few
   seconds after that game ends (maybeUpdate). Chris 2026-12-01: updates never showed because it waited for LOAD NEW BUILD.
